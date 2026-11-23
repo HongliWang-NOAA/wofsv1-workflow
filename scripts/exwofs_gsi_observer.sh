@@ -125,7 +125,7 @@ if [ -r ${bkfile} ]; then
 else
   echo "${bkfile} does not exist!!"
   if [ ${cyc} -eq 09 -o ${cyc} -eq 21 ]; then
-     echo "Wanring: skip GSI for cold start" > ${COMOUT}/diagdone${cyc}00.${ensmemid}
+     echo "Wanring: skip GSI for cold start" > ${COMOUT}/diagdone${cyc}${subcyc}.${ensmemid}
      exit 0
   fi
   #errmsg="FATAL ERROR: No background file for analysis at ${time_run}!!!!"
@@ -381,7 +381,7 @@ ls -l
 #cp wrf_inout ${COMOUT}/wofs.t${cyc}z.wrf_inout
 
 # Create a flag file and check to see if all 37 flag files are available
-echo "Obsdiag is complete for member ${ensmemid}" > ${COMOUT}/diagdone${cyc}00.${ensmemid}
+echo "Obsdiag is complete for member ${ensmemid}" > ${COMOUT}/diagdone${cyc}${subcyc}.${ensmemid}
 
 msg="JOB $job HAS COMPLETED NORMALLY."
 #postmsg "$jlogfile" "$msg"

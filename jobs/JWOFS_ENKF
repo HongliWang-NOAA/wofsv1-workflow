@@ -1,0 +1,212 @@
+#!/bin/ksh
+set -xa
+
+########################################
+# WOFS Ensemble Kalman Filter
+# NOAA Ursa - Intel OneAPI
+########################################
+
+######################################################
+# Runtime environment
+######################################################
+
+export RUN_ENVIR=${RUN_ENVIR:-nco}
+export SENDECF=${SENDECF:-YES}
+
+###################################
+# Specify NET and RUN Name
+###################################
+
+export NET=${NET:-wofs}
+export RUN=${RUN:-wofs}
+export model=${model:-wofs}
+
+#####################################################################################
+# Developer test environment
+#####################################################################################
+
+if [ "${RUN_ENVIR}" != nco ]; then
+    group_name=${group_name:-meso}
+    package_name=${package_name:-wofs}
+
+    export userid=${userid:-$LOGNAME}
+fi
+
+export PS4='$SECONDS + '
+date
+
+####################################
+# Create working directory
+####################################
+
+export DATA=${DATA:-${DATAROOT}/wofs_${dom}_enkf_${envir}_${cyc}${subcyc:-00}}
+
+mkdir -p "${DATA}"
+cd "${DATA}" || exit 1
+
+####################################
+# Cycle information
+####################################
+
+export cyc=$(printf "%02d" "${cyc}")
+export subcyc=${subcyc:-00}
+export subcyc=$(printf "%02d" "${subcyc}")
+
+export cycle=t${cyc}z
+export tmmark=tm${subcyc}
+export subcycle=${subcyc}
+
+export cycm1=$((10#${cyc} - 1))
+
+if [ "${cyc}" = 00 ]; then
+    cycm1=23
+else
+    cycm1=$(printf "%02d" "${cycm1}")
+fi
+
+export pgmout="OUTPUT.$$"
+
+echo "PDY    = ${PDY}"
+echo "cyc    = ${cyc}"
+echo "subcyc = ${subcyc}"
+echo "DATA   = ${DATA}"
+
+####################################
+# ECF and output flags
+####################################
+
+export SENDECF=${SENDECF:-YES}
+export SENDCOM=${SENDCOM:-YES}
+export SENDDBN=${SENDDBN:-YES}
+
+####################################
+# Specify execution areas
+####################################
+
+export HOMEwofs=${HOMEwofs:-${PACKAGEROOT}/${NET}.${wofs_ver}}
+export EXECwofs=${EXECwofs:-${HOMEwofs}/exec}
+export FIXwofs=${FIXwofs:-${HOMEwofs}/fix/${dom}}
+export PARMwofs=${PARMwofs:-${HOMEwofs}/parm/${dom}}
+export USHwofs=${USHwofs:-${HOMEwofs}/ush/${dom}}
+
+####################################
+# CRTM fixed files
+####################################
+
+export FIXcrtm=${FIXcrtm:-${CRTM_FIX:?CRTM_FIX must be defined}}
+
+###########################################
+# Date initialization
+###########################################
+
+# PDY is normally supplied by the parent workflow
+# or the ECF cycle configuration.
+
+if [ -z "${PDY}" ]; then
+    echo "ERROR: PDY is not defined"
+    exit 1
+fi
+
+##############################################
+# Define COM directories
+##############################################
+
+# WoFS operational paths can be supplied by the
+# parent workflow or developer configuration.
+
+# export COMROOT=${COMROOT:-/path/to/com}
+# export COM=${COM:-${COMROOT}/${NET}/${wofs_ver}/${RUN}.${PDY}}
+# export COMIN=${COMIN:-${COM}/${dom}}
+# export COMOUT=${COMOUT:-${COM}/${dom}}
+
+# Keep externally supplied directories when available.
+: ${COM:=${COMROOT:-${DATA}}/${NET}/${wofs_ver}/${RUN}.${PDY}}
+: ${COMIN:=${COM}/${dom}}
+: ${COMOUT:=${COM}/${dom}}
+: ${COMOUT_GSI:=${COM}/${dom}}
+export COM
+export COMIN
+export COMOUT_GSI
+export COMOUT
+
+##############################################
+# WoFS ensemble background
+##############################################
+
+export WOFSGES=${WOFSGES:-${GESROOT:-${COM}}/wofsges}
+
+##############################################
+# Ensemble configuration
+##############################################
+
+export NMEM_ENKF=${NMEM_ENKF:-36}
+
+echo "======================================"
+echo "WoFS EnKF configuration"
+echo "======================================"
+echo "Number of ensemble members = ${NMEM_ENKF}"
+echo "Ensemble background         = ${WOFSGES}"
+echo "Input background directory           = ${COMIN}"
+echo "Input GSI diag directory             = ${COMOUT_GSI}"
+echo "Output directory            = ${COMOUT}"
+echo "======================================"
+
+##############################################
+# Create output directories
+##############################################
+
+mkdir -m 775 -p "${COM}" "${COMOUT}"
+
+##############################################
+# Environment diagnostics
+##############################################
+
+env
+
+##############################################
+# Execute WoFS EnKF
+##############################################
+
+export WOFS_ANALSH=${WOFS_ANALSH:-${HOMEwofs}/scripts/exwofs_enkf.sh}
+
+if [ ! -r "${WOFS_ANALSH}" ]; then
+    echo "ERROR: EnKF execution script not found: ${WOFS_ANALSH}"
+    exit 1
+fi
+
+. "${WOFS_ANALSH}"
+
+export err=$?
+
+if [ "${err}" -ne 0 ]; then
+    echo "ERROR: WoFS EnKF failed with status ${err}"
+    exit "${err}"
+fi
+
+##############################################
+# Job completion
+##############################################
+
+cat "${pgmout}"
+
+msg="JOB ${job} HAS COMPLETED NORMALLY."
+echo "${msg}"
+
+# postmsg "$jlogfile" "$msg"
+
+##############################################
+# Remove temporary working directory
+##############################################
+
+cd "${DATA}" || exit 1
+
+# Keep working files for debugging by default.
+# Enable cleanup explicitly when appropriate.
+if [ "${KEEPDATA:-YES}" = NO ]; then
+    rm -rf "${DATA}"
+fi
+
+date
+
+exit 0
+
