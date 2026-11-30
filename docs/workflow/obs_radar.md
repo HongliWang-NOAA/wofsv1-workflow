@@ -19,9 +19,24 @@ and complete synchronously under the assigned task. Its own configuration
 and any runtime data must be available on the execution host. Inspect legacy
 worker-internal absolute paths before using the worker operationally.
 
-For the 2026110215 retrospective, set
-`OBS_RADAR_TEMPLATE="$HOMEwofs/parm/obs_radar/config.template.yaml"` in
-the DOMAIN_SETUP job environment to publish a per-domain `config.yaml`
+Before running DOMAIN_SETUP on Ursa, set `WOFS_PYTHON` to
+`$HOMEwofs/python_env/bin/python3` and run the following on a login node:
+
+```bash
+export WOFS_PYTHON="$HOMEwofs/python_env/bin/python3"
+bash "$HOMEwofs/sorc/install_cartopy_data.sh" "$HOMEwofs/fix/cartopy"
+export CARTOPY_DATA_DIR="$HOMEwofs/fix/cartopy"
+```
+
+Copy `parm/obs_radar/config.template.yaml` to your case directory. Set
+`domain_setup_root`, `nexrad_root`, and `mrms_feed` to absolute site paths.
+Keep the literal `{}` date placeholder in `mrms_feed`. Set `radar_source`
+to the `site-packages` directory containing the installed `wofs_radar`
+package and verify the application INI and WDSS-II worker paths.
+
+For the 2026110215 retrospective, use a case-local copy of the radar template.
+Set `OBS_RADAR_TEMPLATE` to its absolute path in the DOMAIN_SETUP job
+environment to publish a per-domain `config.yaml`
 in cycle COM. Leave it unset for DOMAIN_SETUP runs without radar case
 publication. The CSP example runs at 15:00, 15:15, and 15:30 UTC on
 2026-11-02. The case YAML provides the radar stations, domain geometry,
