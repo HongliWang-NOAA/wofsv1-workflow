@@ -42,10 +42,15 @@ if [[ "${RADAR_TRACE:-NO}" == YES ]]; then
 fi
 
 
+if (( $# > 1 )) || [[ "${1:-}" == -* ]]; then
+    printf 'Usage: %s [CASE_YAML]. This job acquires radar inputs into fresh DATA.\n' "$0" >&2
+    exit 2
+fi
+
 # Select the COM case before applying any J-job defaults.
 if [[ -z "${RADAR_CASE_YAML:-}" ]]; then
     case "${1:-}" in
-        --prepare|[!-]*) ;;
+        [!-]*) ;;
         *)
             : "${CDATE:?Export CDATE as YYYYMMDDHH to select the radar case}"
             : "${domain:?Export domain to select the radar case}"
@@ -68,31 +73,22 @@ fi
 export COMROOT="${COMROOT:-/scratch3/NCEPDEV/stmp/Jianping.Huang/com}"
 source "$HOMEwofs/ush/load_obs_radar_job_env.sh" "$@"
 
-args=("$@")
-stage=download
-if [[ "$stage" == download ]]; then
-    if (( $# == 1 )) && [[ "$1" == --local-inputs ]]; then
-        args=("${RADAR_CASE_YAML:?ERROR: No case YAML resolved}" --local-inputs)
-    fi
-elif (( $# == 0 )); then
-    case_yaml="${RADAR_CASE_YAML:?ERROR: No case YAML resolved}"
-    if [[ ! -s "$case_yaml" ]]; then
-        printf 'ERROR: Missing case YAML: %s\n' "$case_yaml" >&2
-        exit 1
-    fi
-    args=("$case_yaml")
+case_yaml=${1:-${RADAR_CASE_YAML:?ERROR: No case YAML resolved}}
+if [[ ! -s "$case_yaml" ]]; then
+    printf 'ERROR: Missing case YAML: %s\n' "$case_yaml" >&2
+    exit 1
 fi
 
 printf '\n%s\n' "JWOFS_RADAR_DOWNLOAD"
 printf '%-16s %s\n' CDATE "${CDATE:-from case YAML}" \
     DOMAIN "${domain:-from case YAML}" \
-    CASE "${args[0]:-${RADAR_CASE_YAML:-unset}}" \
+    CASE "$case_yaml" \
     SLURM_JOB_ID "${SLURM_JOB_ID:-direct execution}"
 
 # Grouped case runs use job-local DATA and publish their COM handoff.
 if "${RADAR_CONFIG_PYTHON:-$HOMEwofs/python_env/bin/python3}" \
     "$HOMEwofs/ush/run_obs_radar_job_data.py" download \
-    "$HOMEwofs/scripts/exwofs_radar_download.sh" "${args[@]}"; then
+    "$HOMEwofs/scripts/exwofs_radar_download.sh" "$case_yaml"; then
     printf '%s completed successfully.\n' "JWOFS_RADAR_DOWNLOAD"
 else
     status=$?

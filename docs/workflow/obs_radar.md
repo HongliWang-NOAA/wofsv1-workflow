@@ -19,9 +19,11 @@ and complete synchronously under the assigned task. Its own configuration
 and any runtime data must be available on the execution host. Inspect legacy
 worker-internal absolute paths before using the worker operationally.
 
-For the 2026110215 retrospective, DOMAIN_SETUP uses
-`parm/obs_radar/config.template.yaml` to publish a per-domain `config.yaml`
-in cycle COM. The CSP example runs at 15:00, 15:15, and 15:30 UTC on
+For the 2026110215 retrospective, set
+`OBS_RADAR_TEMPLATE="$HOMEwofs/parm/obs_radar/config.template.yaml"` in
+the DOMAIN_SETUP job environment to publish a per-domain `config.yaml`
+in cycle COM. Leave it unset for DOMAIN_SETUP runs without radar case
+publication. The CSP example runs at 15:00, 15:15, and 15:30 UTC on
 2026-11-02. The case YAML provides the radar stations, domain geometry,
 analysis schedule, and publication root.
 
@@ -30,7 +32,8 @@ YAML to all three launchers. Wait for each job to succeed before submitting
 the next. Each grouped job creates its own `DATA` directory. Set
 `KEEP_DATA=YES` to retain successful job scratch for debugging.
 
-Download publishes the raw NEXRAD and MRMS inputs to DCOM. WDSS-II publishes
+The scheduled download job acquires fresh NEXRAD and MRMS inputs and
+publishes them to DCOM. It accepts an optional case YAML path. WDSS-II publishes
 the staged NetCDF inputs to `OBS_RADAR/wdssii` in domain COM. Processing
 reads those inputs and publishes `HHMM-vrobs.nc`, `HHMM-dbzobs.nc`, and
 `cycle_complete.json` under `OBS_RADAR/<cycle>/`. Use fresh DCOM and COM
