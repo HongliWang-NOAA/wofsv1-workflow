@@ -58,6 +58,9 @@ fi
 #START_TIME=`echo "${START_TIME}" | sed 's/\([[:digit:]]\{2\}\)$/ \1/'`
 #START_TIME=`${DATE} -d "${START_TIME}"`
 
+#cyc Cycle time in GMT hours, formatted HH job card
+#cycle Cycle time in GMT, formatted tHHz or tHHMMz J-job 
+#subcyc Cycle time in GMT minutes, formatted MM job card  
 # Analysis date and time
 # PDY    = YYYYMMDD
 # cyc    = HH
@@ -95,7 +98,7 @@ echo ${ANALYSIS_TIME} > idate.input
 #export err=$?; err_chk
 
 
-# Bring over background field (it's modified by GSI so we can't link to it)
+# Bring over background field 
 time_str=`${DATE} "+%Y-%m-%d_%H_%M_%S" -d "${START_TIME}"`
 echo " time_str = ${time_str}"
 
@@ -158,6 +161,7 @@ fi
 # DBZ observations
 # ----------------------------------------------------------------------
 #/scratch4/NCEPDEV/stmp/Hongli.Wang/wofs_wrf/wrf/obs/WOFSRun20260727-133106d1/202607270915/0915-dbzobs.nc
+#/scratch4/NCEPDEV/stmp/Jianping.Huang/com/wofs/v1.0/wofs.20261102/15/CSP/obs/1500-cwpobs.nc
 echo "PDY = ${PDY}"
 if [[ -e "${COMINobsproc}/${PDY}${cyc}${subcyc}/${cyc}${subcyc}-dbzobs.nc" ]]; then
 
@@ -169,20 +173,6 @@ exit 1
 fi
 
 ls -lrt 
-# Link to binary radar data
-obsfile=${PREPDIR2}/wofs.t${cyc}z.NSSLRefInGSI_d01.bufr
-if [ -r "${obsfile}" ]; then
-  ln -sf ${obsfile} ./refInGSI
-else
-  echo "Warning: ${obsfile} does not exist!"
-fi
-
-obsfile=${PREPDIR2}/wofs.t${cyc}z.Gridded_ref_d01.nc
-if [ -r "${obsfile}" ]; then
-  ln -sf ${obsfile} ./dbzobs.nc
-else
-  echo "Warning: ${obsfile} does not exist!"
-fi
 
 obsfile=${PREPDIR2}/wofs.t${cyc}z.NASALaRCCloudInGSI_d01.bufr
 if [ -r "${obsfile}" ]; then
@@ -199,11 +189,11 @@ else
 fi
 
 # add SATWND data
-if [ -r "${PREPBUFR}/${prepsuffix}.t${cyc}z.satwnd.tm00.bufr_d" ]; then
-  ln -sf ${PREPBUFR}/${prepsuffix}.t${cyc}z.satwnd.tm00.bufr_d ./satwndbufr
-else
-  echo "Warning: ${PREPBUFR}/${prepsuffix}.t${cyc}z.satwnd.tm00.bufr_d is not available"
-fi
+#if [ -r "${PREPBUFR}/${prepsuffix}.t${cyc}z.satwnd.tm00.bufr_d" ]; then
+#  ln -sf ${PREPBUFR}/${prepsuffix}.t${cyc}z.satwnd.tm00.bufr_d ./satwndbufr
+#else
+#  echo "Warning: ${PREPBUFR}/${prepsuffix}.t${cyc}z.satwnd.tm00.bufr_d is not available"
+#fi
 
 # Set fixed files
 #   berror   = forecast model background error statistics
@@ -239,7 +229,6 @@ RTMEMIS_VISwater=${FIXcrtm}/NPOESS.VISwater.EmisCoeff.bin
 RTMEMIS_MWwater=${FIXcrtm}/FASTEM5.MWwater.EmisCoeff.bin
 
 CONVINFO=${FIXwofs}/wofs_convinfo.txt
-#CONVINFO=${FIXwofs}/wofs_nam_regional_convinfo
 OZINFO=${FIXwofs}/wofs_global_ozinfo.txt    
 PCPINFO=${FIXwofs}/wofs_global_pcpinfo.txt
 
@@ -258,7 +247,7 @@ OBERROR=${FIXwofs}/wofs_errtable
  cp $PCPINFO  pcpinfo
  cp $OBERROR  errtable
 # cp $AIRCRAFTREJECTLIST current_bad_aircraft
-#cp $SURFACEUSELIST gsd_sfcobs_uselist.txt
+# cp $SURFACEUSELIST gsd_sfcobs_uselist.txt
 # cp $SURFACEPROVIDERLIST gsd_sfcobs_provider.txt
  
 #    # CRTM Spectral and Transmittance coefficients
@@ -292,8 +281,8 @@ for file in `awk '{if($1!~"!"){print $1}}' ./satinfo | sort | uniq` ;do
 done
 
 # Only need this file for single obs test
- bufrtable=${PARMwofs}/wofs_prepobs_prep.bufrtable
- cp $bufrtable ./prepobs_prep.bufrtable
+# bufrtable=${PARMwofs}/wofs_prepobs_prep.bufrtable
+# cp $bufrtable ./prepobs_prep.bufrtable
 
 # Set some parameters for use by the GSI executable and to build the namelist
 # Build the GSI namelist on-the-fly
