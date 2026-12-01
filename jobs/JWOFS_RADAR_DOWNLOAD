@@ -1,4 +1,121 @@
 #!/bin/bash
+# ============================================================================
+# JWOFS_RADAR_DOWNLOAD
+# Purpose: Prepare or load the case and acquire or validate radar inputs.
+# An explicit case YAML may be followed by the stage-specific arguments.
+# With no arguments, resolve the domain case from the COM environment.
+# ============================================================================
+
 set -euo pipefail
+
+# OBS_RADAR J-job setup and reporting.
 : "${HOMEwofs:?Set HOMEwofs to the workflow root}"
-exec "$HOMEwofs/scripts/exwofs_radar_download.sh" "$@"
+
+# OBS_RADAR application runtime defaults.
+export RADAR_CONFIG_PYTHON="${RADAR_CONFIG_PYTHON:-$HOMEwofs/python_env/bin/python3}"
+
+export USHwofs="${USHwofs:-$HOMEwofs/ush}"
+export PARMwofs="${PARMwofs:-$HOMEwofs/parm}"
+export EXECwofs="${EXECwofs:-$HOMEwofs/exec}"
+export FIXwofs="${FIXwofs:-$HOMEwofs/fix}"
+export PS4='+ $SECONDS + '
+
+radar_job_name=${0##*/}
+printf 'Entering %s (job %s)\n' \
+    "$radar_job_name" "${SLURM_JOB_ID:-${jobid:-interactive}}"
+date -u
+
+radar_job_finish() {
+    local status=$1
+    if ((status == 0)); then
+        printf 'JOB %s HAS COMPLETED NORMALLY.\n' "$radar_job_name"
+    else
+        printf 'ERROR: %s failed with status %s\n' "$radar_job_name" "$status" >&2
+    fi
+    date -u
+    return "$status"
+}
+trap 'radar_job_finish "$?"' EXIT
+
+if [[ "${RADAR_TRACE:-NO}" == YES ]]; then
+    set -x
+fi
+
+
+# Select the COM case before applying any J-job defaults.
+if [[ -z "${RADAR_CASE_YAML:-}" ]]; then
+    case "${1:-}" in
+        --prepare|[!-]*) ;;
+        *)
+            : "${CDATE:?Export CDATE as YYYYMMDDHH to select the radar case}"
+            : "${domain:?Export domain to select the radar case}"
+            ;;
+    esac
+fi
+: "${HOMEwofs:?ERROR: HOMEwofs must be defined}"
+# Defaults for the 20261102 15Z CSP test. Honor the scheduler environment.
+export RADAR_COM_VERSION="${RADAR_COM_VERSION:-v1.0}"
+export RUN="${RUN:-wofs}"
+export domain="${domain:-CSP}"
+if [[ -z "${CDATE:-}" ]]; then
+    if [[ -n "${PDY:-}" && -n "${cyc:-}" ]]; then
+        export CDATE="${PDY}${cyc}"
+    elif [[ -z "${PDY:-}" && -z "${cyc:-}" ]]; then
+        export CDATE=2026110215
+    fi
+fi
+
+# COMROOT is supplied by the workflow environment.
+# An explicit radar case YAML may be used instead.
+export COMROOT="${COMROOT:-}"
+source "$HOMEwofs/ush/load_obs_radar_job_env.sh" "$@"
+
+# Resolve the prepared case YAML.
+if (( $# == 0 )); then
+
+    case_yaml="${RADAR_CASE_YAML:?ERROR: No case YAML resolved}"
+
+elif (( $# == 1 )) && [[ "$1" != -* ]]; then
+
+    case_yaml="$1"
+
+else
+
+    printf '%s\\n' \
+        "Usage: $0 [config.radar.yaml]" >&2
+
+    exit 1
+
+fi
+
+if [[ ! -f "$case_yaml" || ! -s "$case_yaml" ]]; then
+
+    printf 'ERROR: Missing case YAML: %s\\n' \
+        "$case_yaml" >&2
+
+    exit 1
+
+fi
+
+case_yaml="$(realpath -e -- "$case_yaml")"
+
+export RADAR_CASE_YAML="$case_yaml"
+
+args=("$case_yaml")
+
+printf '\n%s\n' "JWOFS_RADAR_DOWNLOAD"
+printf '%-16s %s\n' CDATE "${CDATE:-from case YAML}" \
+    DOMAIN "${domain:-from case YAML}" \
+    CASE "${args[0]:-${RADAR_CASE_YAML:-unset}}" \
+    SLURM_JOB_ID "${SLURM_JOB_ID:-direct execution}"
+
+# Grouped case runs use job-local DATA and publish their COM handoff.
+if "${RADAR_CONFIG_PYTHON:-$HOMEwofs/python_env/bin/python3}" \
+    "$HOMEwofs/ush/run_obs_radar_job_data.py" download \
+    "$HOMEwofs/scripts/exwofs_radar_download.sh" "${args[@]}"; then
+    printf '%s completed successfully.\n' "JWOFS_RADAR_DOWNLOAD"
+else
+    status=$?
+    printf 'ERROR: %s failed with status %s\n' "exwofs_radar_download.sh" "$status" >&2
+    exit "$status"
+fi
