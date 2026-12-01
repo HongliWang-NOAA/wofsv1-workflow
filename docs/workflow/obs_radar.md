@@ -1,88 +1,63 @@
-# OBS_RADAR workflow
+# OBS_RADAR scheduler tasks
 
-The three Slurm wrappers in `workflow/shell/obs_radar` call their corresponding
-`jobs/JWOFS_RADAR_*` and `scripts/exwofs_radar_*.sh` entry points. The wrappers
-use the radar version file and the Ursa radar module to load the YAML runtime.
-Install radar software using `sorc/build_obs_radar.sh --all`. That installer
-manages the RADAR external, compiled Python extensions and `exec/WDSSII`.
-The controller uses the tested observation interpreter and source specified
-in the observation base configuration.
+The scheduler submits the tasks and owns their dependencies. A submitted
+wrapper calls its J-job, execution script and Python utility. Each task
+finishes its assigned work synchronously. The production chain uses no
+manual submit drivers or submission receipts.
 
-1. Copy `parm/obs_radar/config.yaml` and set absolute case paths. Choose a new
-   run root whose parent already exists. The station list must match the
-   list passed to the WDSS-II launcher.
-2. For the CSP retrospective regression, leave `download_command: []` and
-   point `nexrad_root` at the archived `YYYYMMDD/STATION/*V06` event layout.
-   A configured downloader receives `NEXRAD_ROOT`, `CDATE`, `DOMAIN`,
-   `RADAR_STATIONS`, `RADAR_START` and `RADAR_END`. Its exit status must
-   reflect download success. The archive preflight checks for at least one
-   nonempty Level II scan per station. The downloader or archive inventory
-   must establish coverage for the requested schedule.
-3. Install the Ursa-validated WDSS-II launcher and its worker scripts.
-   Its submission adapter receives the same environment and writes one JSON
-   object to stdout after submitting both the site array and dependent
-   staging job. Send diagnostics to stderr. The adapter must report the
-   actual staging job ID and absolute staged directory for this submission.
+| Launcher | Argument | Purpose |
+| --- | --- | --- |
+| `jswofs_radar_download.sh` | `CASE_YAML` | Acquire and publish raw NEXRAD and MRMS inputs to DCOM |
+| `jswofs_radar_wdssii.sh` | `CASE_YAML` | Convert radar data and publish the staged WDSS-II inputs to COM |
+| `jswofs_radar_processing.sh` | `CASE_YAML` | Process and publish each radar observation cycle |
 
-   ```json
-   {"stage_job_id": 12345, "cloud_root": "/absolute/wdssii/run/CLOUD_OBS"}
-   ```
+Set HOMEwofs to the checkout root. WDSS-II uses ush/load_wdssii.sh, with the
+default installation under exec/WDSSII. Set radar_python, radar_source,
+radar_app_config and wdssii_worker to verified site inputs. The Level II worker
+must support the five positional arguments from the legacy runwdssii.py
+and complete synchronously under the assigned task. Its own configuration
+and any runtime data must be available on the execution host. Inspect legacy
+worker-internal absolute paths before using the worker operationally.
 
-4. Set `obs_launcher` to the tested `submit_obs_cycles.sh` and
-   `obs_base_config` to the validated WDSS-II case configuration. It supplies
-   the domain file, gridding settings, tested Python and concurrency.
-5. From the worktree, run
-
-   ```bash
-   bash workflow/shell/obs_radar/submit_radar.sh /absolute/case.yaml /absolute/run_root
-   ```
-
-   The controller waits for archive preparation and WDSS-II submission,
-   then schedules observation submission after successful WDSS-II staging.
-   The observation launcher submits the station and merge arrays.
-6. Check the station and merge IDs in `processing/jobs.tsv`. Final cycle
-   manifests and NetCDF products are under `processing/obs/<cycle>/`.
-   For the CSP regression, compare DBZ and VR counts at 15:00, 15:15, and
-   15:30 UTC with 3218/2795, 3500/3226, and 3101/2841 respectively.
-
-Use the tested observation Slurm launcher from the Ursa worktree for
-the end-to-end regression. The WDSS-II receipt adapter is included here.
-
-## Connect the tested WDSS-II launcher
-
-In `submit_wdssii_array.sh`, immediately after the successful staging
-`sbatch --parsable` call, add the following hook. Set `stage_job_id` to
-the variable that receives **that staging submission's** parsable result.
-The hook is inactive during standalone submissions and dry runs.
+Before running DOMAIN_SETUP on Ursa, set `WOFS_PYTHON` to
+`$HOMEwofs/python_env/bin/python3` and run the following on a login node:
 
 ```bash
-if [[ -n "${WOFS_WDSSII_RECEIPT:-}" ]]; then
-    "$WOFS_WDSSII_RECEIPT_PYTHON" "$WOFS_WDSSII_RECEIPT_WRITER" \
-        "$WOFS_WDSSII_RECEIPT" "$stage_job_id" "$CLOUD_ROOT" || exit 1
-fi
+export WOFS_PYTHON="$HOMEwofs/python_env/bin/python3"
+bash "$HOMEwofs/sorc/install_cartopy_data.sh" "$HOMEwofs/fix/cartopy"
+export CARTOPY_DATA_DIR="$HOMEwofs/fix/cartopy"
 ```
 
-The repository adapter `ush/submit_wdssii_with_receipt.sh` invokes the
-launcher with `CDATE DOMAIN ALL` and routes its regular output to stderr.
-A missing receipt causes the controller to stop before scheduling processing.
-Inspect the submission log before retrying because the WDSS-II jobs may
-already have been submitted.
+Copy `parm/obs_radar/config.template.yaml` to your case directory. Set
+`domain_setup_root`, `nexrad_root`, and `mrms_feed` to absolute site paths.
+Keep the literal `{}` date placeholder in `mrms_feed`. Set `radar_source`
+to the `site-packages` directory containing the installed `wofs_radar`
+package and verify the application INI and WDSS-II worker paths.
 
-## Submit the three-cycle CSP regression
+For the 2026110215 retrospective, use a case-local copy of the radar template.
+Set `OBS_RADAR_TEMPLATE` to its absolute path in the DOMAIN_SETUP job
+environment to publish a per-domain `config.yaml`
+in cycle COM. Leave it unset for DOMAIN_SETUP runs without radar case
+publication. The CSP example runs at 15:00, 15:15, and 15:30 UTC on
+2026-11-02. The case YAML provides the radar stations, domain geometry,
+analysis schedule, and publication root.
 
-```bash
-bash workflow/shell/obs_radar/submit_csp_regression.sh \
-    /absolute/new/run_root \
-    /absolute/archived/NEXRAD \
-    /absolute/wdssii/submit_wdssii_array.sh \
-    "$PWD/workflow/shell/obs_radar/submit_obs_cycles.sh" \
-    /absolute/validated/run/case.conf \
-    /absolute/csp/com
-```
+Set `DATAROOT` to a writable scratch directory and pass the same case
+YAML to all three launchers. Wait for each job to succeed before submitting
+the next. Each grouped job creates its own `DATA` directory. Set
+`KEEP_DATA=YES` to retain successful job scratch for debugging.
 
-The runner uses the 20 CSP stations and 15:00–15:30 UTC schedule. Point the
-base configuration at the tested frdd-wofs-obs-radar_OSTI-derived runtime.
-The regression exercises archive reuse, WDSS-II staging, and observation
-generation. The general YAML configuration accepts a site downloader via
-`download_command`. MRMS acquisition and processing require their own
-case-specific integration and regression.
+The scheduled download job acquires fresh NEXRAD and MRMS inputs and
+publishes them to DCOM. It accepts an optional case YAML path. WDSS-II publishes
+the staged NetCDF inputs to `OBS_RADAR/wdssii` in domain COM. Processing
+reads those inputs and publishes `HHMM-vrobs.nc`, `HHMM-dbzobs.nc`, and
+`cycle_complete.json` under `OBS_RADAR/<cycle>/`. Use fresh DCOM and COM
+destinations for a clean retest.
+
+The WDSS-II entry in the legacy C-shell driver processes Level II scans
+and stages Velocity and ReflectivityQC by UTC date. These staged fields
+feed radial-velocity processing, including its reflectivity masking.
+The separate mosaic reflectivity routine reads the MRMS feed and supplies
+the final DBZ file. The legacy Python driver combines those operations
+inside one invocation. This scheduler layout calls the science routines
+directly and checks their outputs before advancing.

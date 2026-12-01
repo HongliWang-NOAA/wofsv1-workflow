@@ -37,6 +37,8 @@ echo "===== Validate core WoFS Python environment ====="
 
 bash "$ROOT/tests/check_wofs_python.sh" "$PY"
 
+mkdir -p -- "$ROOT/staging"
+
 BUILD_DIR="$(mktemp -d "$ROOT/staging/radar_python.XXXXXXXX")"
 
 CONSTRAINTS="$BUILD_DIR/constraints.txt"

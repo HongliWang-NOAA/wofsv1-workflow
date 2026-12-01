@@ -116,6 +116,11 @@ if [[ "${SENDCOM}" == YES ]]; then
 
     done
 
+    if [[ -n "${OBS_RADAR_TEMPLATE:-}" ]]; then
+        "${WOFS_PYTHON}" "${USH}/publish_obs_radar_config.py" \
+            "${OBS_RADAR_TEMPLATE}" "${COMOUT_DOMAIN}" "${CDATE}" "${region}"
+    fi
+
 else
 
     echo "SENDCOM=NO: COM publication skipped"
