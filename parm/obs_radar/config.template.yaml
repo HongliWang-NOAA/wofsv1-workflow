@@ -1,4 +1,3 @@
-HOMEwofs: /scratch3/NCEPDEV/wofs/Jianping.Huang/wofs-workflow-bash-obs-radar
 radar_python: python_env/bin/python3
 radar_source: sorc/RADAR
 radar_app_config: sorc/RADAR/app.local.cfg
