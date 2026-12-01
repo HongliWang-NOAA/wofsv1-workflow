@@ -132,6 +132,87 @@ def read_radar_location_file2(_radar_file):
     return radar_locations_dict
 
 #==================================================================================
+
+#==================================================================================
+def apply_radar_station_updates(radars, event, updates_file):
+    """Apply date-aware NEXRAD station relocation metadata."""
+
+    import yaml
+
+    event_date = datetime.strptime(event, "%Y%m%d").date()
+
+    with Path(updates_file).open(
+        "r", encoding="utf-8"
+    ) as stream:
+        config = yaml.safe_load(stream)
+
+    result = dict(radars)
+
+    for entry in config["relocations"]:
+
+        old = entry["old_station"]
+        new = entry["new_station"]
+
+        old_end = datetime.strptime(
+            entry["old_valid_until"], "%Y%m%d"
+        ).date()
+
+        new_start = datetime.strptime(
+            entry["new_valid_from"], "%Y%m%d"
+        ).date()
+
+        if new_start < old_end:
+            raise ValueError(
+                f"Overlapping relocation dates: {old}/{new}"
+            )
+
+        if old not in result:
+            raise ValueError(
+                f"Original radar missing from database: {old}"
+            )
+
+        if new in result:
+            raise ValueError(
+                f"Duplicate replacement radar: {new}"
+            )
+
+        if event_date < old_end:
+            continue
+
+        if event_date < new_start:
+            del result[old]
+            continue
+
+        latitude = float(entry["latitude"])
+        longitude = float(entry["longitude"])
+
+        if not (-90 <= latitude <= 90):
+            raise ValueError(f"Invalid latitude: {new}")
+
+        if not (-180 <= longitude <= 180):
+            raise ValueError(f"Invalid longitude: {new}")
+
+        if entry["altitude_reference"] != "feedhorn_msl":
+            raise ValueError("Unsupported radar altitude reference")
+
+        altitude = (
+            float(entry["feedhorn_elevation_ft"])
+            * 0.0003048
+        )
+
+        # Preserve the original database ordering.
+        result = {
+            (new if name == old else name):
+            (
+                (latitude, longitude, altitude)
+                if name == old else location
+            )
+            for name, location in result.items()
+        }
+
+    return result
+
+
 def read_sfc_station_file(_station_file):
 
     f = open(_station_file, 'r')
@@ -324,6 +405,12 @@ stations = read_sfc_station_file(_station_file)
 print("  Read in sfc station file successfully\n")
 
 radars = read_radar_location_file2(_radar_file)
+
+radars = apply_radar_station_updates(
+    radars,
+    options.event,
+    station_dir / "nexrad_station_updates.yaml",
+)
 
 print("  Read in radar file successfully\n")
 
@@ -535,5 +622,3 @@ print("\n  Wrote out radar file to be sourced with name %s\n" % fout)
 print('\n------------------------------------------------------------------------------------\n')
 print('  ==> END PROGRAM WOFS Grid and Radars')
 print('\n------------------------------------------------------------------------------------\n')
-
-
