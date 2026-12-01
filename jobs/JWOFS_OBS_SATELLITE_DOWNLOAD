@@ -51,7 +51,11 @@ if (( $# > 1 )); then
     exit 2
 fi
 
-case_yaml="${1:-${OBS_SATELLITE_CONFIG:-$PARMwofs/obs_satellite/config.satellite.yaml}}"
+source "$HOMEwofs/ush/resolve_obs_satellite_config.sh"
+
+case_yaml="$(resolve_obs_satellite_config "${1:-}")"
+
+export OBS_SATELLITE_CONFIG="$case_yaml"
 if [[ ! -f "$case_yaml" || ! -r "$case_yaml" || ! -s "$case_yaml" ]]; then
     printf 'ERROR: Missing, unreadable, or empty case YAML: %s\n' "$case_yaml" >&2
     exit 1

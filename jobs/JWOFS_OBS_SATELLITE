@@ -47,7 +47,7 @@ export OBS_SATELLITE_PACKAGE_DIR="${OBS_SATELLITE_PACKAGE_DIR:-$HOMEwofs/sorc/SA
 export DCOMROOT="${DCOMROOT:-/scratch4/NCEPDEV/stmp/Jianping.Huang/dcom}"
 export OBS_SATELLITE_STAGE_ROOT="${OBS_SATELLITE_STAGE_ROOT:-$DCOMROOT/wofs/obs_satellite}"
 
-export OBS_SATELLITE_CONFIG="${OBS_SATELLITE_CONFIG:-$HOMEwofs/parm/obs_satellite/config.satellite.yaml}"
+source "$HOMEwofs/ush/resolve_obs_satellite_config.sh"
 
 load_satellite_config() {
     local config config_python settings
@@ -58,7 +58,11 @@ load_satellite_config() {
 
 
 : "${SLURM_ARRAY_TASK_ID:?A YAML run requires a Slurm array task ID}"
-config="$(realpath -e -- "${1:-$OBS_SATELLITE_CONFIG}")"
+config="$(resolve_obs_satellite_config "${1:-}")"
+
+export OBS_SATELLITE_CONFIG="$config"
+
+printf 'Satellite configuration: %s\n' "$config" >&2
 config_python="${OBS_SATELLITE_CONFIG_PYTHON:-$HOMEwofs/python_env/bin/python3}"
 
 settings="$("$config_python" - "$config" "$OBS_SATELLITE_STAGE_ROOT" \
@@ -142,8 +146,48 @@ try:
         inputs = stage_root / relative
         cwp_input = inputs / "cwp_larc.nc"
         abi_input = inputs / "TB"
-        com_domain = (com_root / "wofs" / version / f"{run}.{cycle[:8]}"
-                      / cycle[8:10] / domain)
+        # Keep GEOGRID and COM anchored to domain initialization.
+        # Legacy case YAMLs without domain_start_time retain their
+        # original observation-hour directory convention.
+
+        domain_start = cfg.get("domain_start_time")
+
+        if domain_start is None:
+            domain_start = cycle[:10]
+
+        if (
+            not isinstance(domain_start, str)
+            or not re.fullmatch(r"[0-9]{10}", domain_start)
+        ):
+            raise ValueError(
+                "domain_start_time must be a quoted YYYYMMDDHH value"
+            )
+
+        initial = datetime.strptime(
+            domain_start, "%Y%m%d%H"
+        )
+
+        analysis = datetime.strptime(
+            cycle, "%Y%m%d%H%M"
+        )
+
+        if analysis < initial:
+            raise ValueError(
+                f"Observation {cycle} precedes domain initialization"
+            )
+
+        com_domain = (
+            com_root / "wofs" / version
+            / f"{run}.{domain_start[:8]}"
+            / domain_start[8:10] / domain
+        )
+        if cfg.get("domain_start_time") is not None:
+            if (analysis - initial).total_seconds() >= 86400:
+                raise ValueError(
+                    "Satellite schedule must be shorter than 24 hours "
+                    "with the current HHMM output filenames"
+                )
+
         grid = com_domain / "WPS" / "GEOGRID" / "geo_em.d01.nc"
         comout = com_domain / "obs"
         resolved.append((cycle, grid, comout, cwp_input, abi_input))
