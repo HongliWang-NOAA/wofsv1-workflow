@@ -110,8 +110,9 @@ while [[ ${ensmem} -le ${no_member} ]]; do
     echo "Checking ensemble member ${ensmemid}: ${inputfile}"
 
     if [[ -r "${inputfile}" ]]; then
-
-        ln -sf "${inputfile}" "wrfinput_d01.${ensmem}" 
+        # ens will be updated.  The other option is linking to GSI's input ensemmble if they are copied. 
+        cp -p ${inputfile} . 
+        # ln -sf "${inputfile}" "wrfinput_d01.${ensmem}" 
         #ln -sf "${inputfile}" firstguess.mem${member}
         #ln -sf "${inputfile}" analysis.mem${member}
 
@@ -167,10 +168,13 @@ done
 
 diag_date=${PDY}${cyc}${subcyc}
 
+
+
+# Observation types
 OBSTYPES="conv abi_g16 abi_g18 abi_g19"
 
 # Innovation mean namelist generator
-INNOV_NAMELIST=${PARMwofs}/wofs_innov_mean_namelist.sh
+INNOV_NAMELIST="${PARMwofs}/wofs_innov_mean_namelist.sh"
 
 if [[ ! -r "${INNOV_NAMELIST}" ]]; then
     errmsg="FATAL ERROR: Missing innovation namelist generator: ${INNOV_NAMELIST}"
@@ -178,19 +182,27 @@ if [[ ! -r "${INNOV_NAMELIST}" ]]; then
     exit 1
 fi
 
-# Innovation mean executable
-INNOV_EXE=${EXECwofs}/innov_mean_conv.exe
+# Innovation mean executables
+INNOV_CONV_EXE="${EXECwofs}/innov_mean_conv.exe"
+INNOV_RAD_EXE="${EXECwofs}/innov_mean_radiance.exe"
 
-if [[ ! -x "${INNOV_EXE}" ]]; then
-    errmsg="FATAL ERROR: Missing innovation mean executable: ${INNOV_EXE}"
+# Check conventional executable
+if [[ ! -x "${INNOV_CONV_EXE}" ]]; then
+    errmsg="FATAL ERROR: Missing conventional innovation mean executable: ${INNOV_CONV_EXE}"
     echo "${errmsg}"
     exit 1
 fi
 
-# Copy innovation mean executable to working directory
-cp -p "${INNOV_EXE}" ./innov_mean_conv.exe
+# Check radiance executable
+if [[ ! -x "${INNOV_RAD_EXE}" ]]; then
+    errmsg="FATAL ERROR: Missing radiance innovation mean executable: ${INNOV_RAD_EXE}"
+    echo "${errmsg}"
+    exit 1
+fi
 
-chmod +x ./innov_mean_conv.exe
+# Copy executables to working directory
+cp -p "${INNOV_CONV_EXE}" ./innov_mean_conv.exe
+cp -p "${INNOV_RAD_EXE}" ./innov_mean_radiance.exe
 
 echo "======================================"
 echo "Observation innovation mean processing"
@@ -202,6 +214,26 @@ for OBTYPE in ${OBSTYPES}; do
     echo "======================================================"
     echo "Processing observation type: ${OBTYPE}"
     echo "======================================================"
+
+    # --------------------------------------------------------
+    # Select innovation mean executable
+    # --------------------------------------------------------
+
+    case "${OBTYPE}" in
+        conv)
+            INNOV_RUN="./innov_mean_conv.exe"
+            ;;
+        abi_g16|abi_g18|abi_g19)
+            INNOV_RUN="./innov_mean_radiance.exe"
+            ;;
+        *)
+            errmsg="FATAL ERROR: Unsupported observation type: ${OBTYPE}"
+            echo "${errmsg}"
+            exit 1
+            ;;
+    esac
+
+    echo "Innovation mean executable: ${INNOV_RUN}"
 
     # Input diagnostic prefix
     diag_prefix="diag_${OBTYPE}_ges"
@@ -215,7 +247,6 @@ for OBTYPE in ${OBSTYPES}; do
 
     for ((ensmem=1; ensmem<=NMEM_ENKF; ensmem++)); do
 
-        #ensmemid=$(printf "%04d" "${ensmem}")
         ensmemid=${ensmem}
         diagfile="${COMOUT_GSI}/${diag_prefix}.${diag_date}.mem${ensmemid}"
 
@@ -249,21 +280,13 @@ for OBTYPE in ${OBSTYPES}; do
     echo "All ${NMEM_ENKF} ${OBTYPE} diagnostics are available."
 
     # --------------------------------------------------------
-    # Remove old links and previous mean output
-    # --------------------------------------------------------
-
-    #rm -f "./${diag_prefix}.ensmean"
-    #rm -f "./${diag_prefix}.mem"*
-
-    # --------------------------------------------------------
     # Link ensemble member diagnostics
     # --------------------------------------------------------
 
     for ((ensmem=1; ensmem<=NMEM_ENKF; ensmem++)); do
 
-        #ensmemid=$(printf "%04d" "${ensmem}")
         ensmemid=${ensmem}
-	member=$(printf "%03d" "${ensmem}")
+        member=$(printf "%03d" "${ensmem}")
 
         diagfile="${COMOUT_GSI}/${diag_prefix}.${diag_date}.mem${ensmemid}"
 
@@ -330,14 +353,15 @@ EOF
 
     rm -f "./${diag_prefix}.ensmean"
 
-    #srun --mpi=pmi2 ./innov_mean_conv.exe \
-    #    > "diag_mean.${OBTYPE}.output" 2>&1
-    ./innov_mean_conv.exe  > "diag_mean.${OBTYPE}.output" 2>&1
+    echo "Running: ${INNOV_RUN}"
+
+    ${INNOV_RUN} > "diag_mean.${OBTYPE}.output" 2>&1
     rc=$?
 
     if [[ ${rc} -ne 0 ]]; then
         errmsg="FATAL ERROR: Innovation mean calculation failed for ${OBTYPE}, status=${rc}"
         echo "${errmsg}"
+        cat "diag_mean.${OBTYPE}.output"
         exit ${rc}
     fi
 
@@ -348,6 +372,7 @@ EOF
     if [[ ! -s "./${diag_prefix}.ensmean" ]]; then
         errmsg="FATAL ERROR: Missing or empty ensemble mean output: ${diag_prefix}.ensmean"
         echo "${errmsg}"
+        cat "diag_mean.${OBTYPE}.output"
         exit 1
     fi
 
@@ -362,6 +387,21 @@ echo ""
 echo "======================================"
 echo "Observation innovation mean processing completed"
 echo "======================================"
+
+
+# ============================================================
+# Calculate ensemble mean 
+# ============================================================
+# need to be updated in furture
+
+cp -f wrfinput_d01.1 wrfinput_d01.ensmean
+
+#foreach var ( MU REFL_10CM )
+#     set tensout = temp_${var}_mean
+     #srun -n 1 ncea -v ${var} wrfinput_d01*    ${tensout}
+     #srun -n 1 ncks -A temp_${var}_mean wrfinput_d01.ensmean
+#end
+
 
 # ============================================================
 # WoFS fixed files
@@ -409,7 +449,13 @@ if [[ ! -r "${ENKF_NAMELIST}" ]]; then
     exit 1
 fi
 
-NMEM_ENKF=${no_member}
+
+# Set EnKF parameters
+export PRIOR_INF="${PRIOR_INF}"
+export datapath="${DATA}"
+
+echo "PRIOR_INF=${PRIOR_INF}"
+echo "datapath=${datapath}"
 
 # Source WoFS EnKF namelist configuration
 . "${ENKF_NAMELIST}"

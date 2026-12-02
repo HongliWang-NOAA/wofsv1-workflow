@@ -140,14 +140,16 @@ export WOFSGES=${WOFSGES:-${GESROOT:-${COM}}/wofsges}
 ##############################################
 
 export NMEM_ENKF=${NMEM_ENKF:-36}
+export PRIOR_INF=${PRIOR_INF:-0}
 
 echo "======================================"
 echo "WoFS EnKF configuration"
 echo "======================================"
-echo "Number of ensemble members = ${NMEM_ENKF}"
+echo "Number of ensemble members  = ${NMEM_ENKF}"
+echo "Prior inflation             = ${PRIOR_INF}"
 echo "Ensemble background         = ${WOFSGES}"
-echo "Input background directory           = ${COMIN}"
-echo "Input GSI diag directory             = ${COMOUT_GSI}"
+echo "Input background directory  = ${COMIN}"
+echo "Input GSI diag directory    = ${COMOUT_GSI}"
 echo "Output directory            = ${COMOUT}"
 echo "======================================"
 

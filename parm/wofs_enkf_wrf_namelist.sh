@@ -41,9 +41,12 @@ datestring="${PDY}${cyc}${subcyc}"
 ###############################################################################
 # Format data path
 ###############################################################################
+# Preserve datapath from driver if provided.
+# Otherwise, use COMIN as the default.
 
+datapath=${datapath:-"${COMIN%/}/"}
 # Ensure trailing slash
-datapath="${COMIN%/}/"
+datapath="${datapath%/}/"
 
 ###############################################################################
 # Validate configuration
@@ -66,6 +69,7 @@ fi
 export datestring
 export datapath
 export NMEM_ENKF
+export PRIOR_INF
 
 echo "======================================"
 echo "WoFS EnKF namelist configuration"
@@ -133,7 +137,7 @@ nvars=22,
   univaroz=.false.,
 fgfileprefixes = 'wrfinput_d01.','','','','','','',
 anlfileprefixes = 'wrfinput_d01.','','','','','','',
-prior_inf=1,
+prior_inf=${PRIOR_INF},
   prior_inf_initial=1.0,
   prior_inf_sd_initial=0.6,
   prior_inf_damping=0.9,
