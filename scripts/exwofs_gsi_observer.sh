@@ -172,6 +172,23 @@ else
 exit 1
 fi
 
+if [[ -e "${COMINobsproc}/${PDY}${cyc}${subcyc}/${cyc}${subcyc}-vrobs.nc" ]]; then
+
+    /bin/cp -pv "${COMINobsproc}/${PDY}${cyc}${subcyc}/${cyc}${subcyc}-vrobs.nc" \
+        "./vrobs.nc"
+else
+    echo "WARNING: VR file not found for ${timestr}"
+fi
+
+
+if [[ -e "${COMINobsproc}/${PDY}${cyc}${subcyc}/${cyc}${subcyc}-cwpobs.nc" ]]; then
+
+    /bin/cp -pv "${COMINobsproc}/${PDY}${cyc}${subcyc}/${cyc}${subcyc}-cwpobs.nc" \
+        "./cwpobs.nc"
+else
+    echo "WARNING: CWP file not found for ${timestr}"
+fi
+
 ls -lrt 
 
 obsfile=${PREPDIR2}/wofs.t${cyc}z.NASALaRCCloudInGSI_d01.bufr
@@ -213,8 +230,10 @@ fi
 
 anavinfo=${FIXwofs}/wofs_anavinfo.txt 
 BERROR=${FIXwofs}/wofs_berror_stats
-# SATANGL=${FIXwofs}/wofs_global_satangbias.txt
 SATINFO=${FIXwofs}/wofs_satinfo
+SATBIAS_ANGL=${FIXwofs}/wofs_satbias_angle
+SATBIAS_IN=${FIXwofs}/wofs_satbias_in
+SATBIAS_PC=${FIXwofs}/wofs_satbias_pc
 
 RTMAERO=${FIXcrtm}/AerosolCoeff.bin
 RTMCLDS=${FIXcrtm}/CloudCoeff.bin
@@ -240,8 +259,10 @@ OBERROR=${FIXwofs}/wofs_errtable
 # Fixed fields
  cp $anavinfo anavinfo
  cp $BERROR   berror_stats
-# cp $SATANGL  satbias_angle
  cp $SATINFO  satinfo
+ cp $SATBIAS_ANGL  satbias_angle
+ cp $SATBIAS_IN satbias_in
+ cp $SATBIAS_PC satbias_pc
  cp $CONVINFO convinfo
  cp $OZINFO   ozinfo
  cp $PCPINFO  pcpinfo

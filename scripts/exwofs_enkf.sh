@@ -370,6 +370,8 @@ echo "======================================"
 anavinfo=${FIXwofs}/wofs_anavinfo.txt
 SATINFO=${FIXwofs}/wofs_satinfo
 CONVINFO=${FIXwofs}/wofs_convinfo.txt
+OBSLOCINFO=${FIXwofs}/wofs_obs_locinfo
+
 #OZINFO=${FIXwofs}/wofs_global_ozinfo.txt
 
 # Check fixed files
@@ -377,7 +379,8 @@ CONVINFO=${FIXwofs}/wofs_convinfo.txt
 for file in \
     "${anavinfo}" \
     "${SATINFO}" \
-    "${CONVINFO}" 
+    "${CONVINFO}" \
+    "${OBSLOCINFO}"
 do
     if [[ ! -r "${file}" ]]; then
         errmsg="FATAL ERROR: Fixed file ${file} does not exist!"
@@ -391,7 +394,8 @@ done
 cp -p "${anavinfo}" anavinfo
 cp -p "${SATINFO}" satinfo
 cp -p "${CONVINFO}" convinfo
-cp -p "${OZINFO}" ozinfo
+cp -p "${OBSLOCINFO}" obs_locinfo
+#cp -p "${OZINFO}" ozinfo
 
 # ============================================================
 # Build EnKF namelist

@@ -155,7 +155,9 @@ echo "======================================"
 # Create output directories
 ##############################################
 
-mkdir -m 775 -p "${COM}" "${COMOUT}"
+# COM not used for now
+#mkdir -m 775 -p "${COM}"
+mkdir -m 775 -p "${COMOUT}"
 
 ##############################################
 # Environment diagnostics
