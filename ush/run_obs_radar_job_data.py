@@ -12,6 +12,8 @@ from tempfile import TemporaryDirectory
 
 import yaml
 
+from validate_obs_radar_inputs import validate_inputs
+
 
 def publish_tree(source, destination):
     """Copy and verify a tree before exposing it under its final COM name."""
@@ -38,6 +40,8 @@ def publish_tree(source, destination):
 
 def main():
     stage, executable, config, *options = sys.argv[1:]
+    if stage not in {"download", "wdssii", "processing"}:
+        raise ValueError(f"Unsupported radar stage: {stage}")
     source = Path(config).resolve(strict=True)
     executable = Path(executable).resolve(strict=True)
     case = yaml.safe_load(source.read_text())
@@ -62,17 +66,83 @@ def main():
     if not com_domain.is_dir():
         raise FileNotFoundError(com_domain)
     destination = com_domain / "OBS_RADAR"
-    destination.mkdir(exist_ok=True)
-    dcom = Path(os.environ.get(
-        "RADAR_DCOM_ROOT",
-        "/scratch4/NCEPDEV/fv3-cam/Jianping.Huang/dcom",
-    ))
+    # Prefer a radar-specific DCOM root when supplied.
+    dcom_root = (
+        os.environ.get("RADAR_DCOM_ROOT")
+        or os.environ.get("DCOMROOT")
+    )
+    if not dcom_root:
+        raise ValueError(
+            "Set RADAR_DCOM_ROOT or DCOMROOT"
+        )
+    dcom = Path(dcom_root)
     if not dcom.is_absolute():
         raise ValueError("RADAR_DCOM_ROOT must be an absolute path")
     raw = dcom / "obs_radar" / cdate / domain / "raw"
-    if stage == "download":
-        raw.parent.mkdir(parents=True, exist_ok=True)
     print(f"Raw radar handoff: {raw}", flush=True)
+
+    if stage == "download":
+
+        if options:
+            raise ValueError(
+                "Grouped radar download accepts a prepared "
+                "case YAML without additional options"
+            )
+
+        acquisition_mode = case.get(
+            "acquisition_mode", "download"
+        )
+
+        if acquisition_mode not in {"archive", "download"}:
+            raise ValueError(
+                f"Invalid acquisition_mode: {acquisition_mode!r}"
+            )
+
+        print(
+            f"Radar acquisition mode: {acquisition_mode}",
+            flush=True,
+        )
+
+        if os.path.lexists(raw):
+
+            if raw.is_symlink() or not raw.is_dir():
+                raise ValueError(
+                    f"Invalid raw DCOM directory: {raw}"
+                )
+
+            print(
+                "Validating existing raw DCOM observations",
+                flush=True,
+            )
+
+            validate_inputs(case, raw)
+
+            print(
+                f"[PASS] Reused existing raw DCOM: {raw}",
+                flush=True,
+            )
+
+            print(
+                "[PASS] No acquisition, copying or DATA "
+                "creation required",
+                flush=True,
+            )
+
+            return
+
+        if acquisition_mode == "archive":
+            raise FileNotFoundError(
+                f"Archive mode requires existing raw DCOM: {raw}"
+            )
+
+        print(
+            "Raw DCOM missing; fresh acquisition required",
+            flush=True,
+        )
+
+        raw.parent.mkdir(parents=True, exist_ok=True)
+
+    destination.mkdir(exist_ok=True)
     wdssii = destination / "wdssii"
 
     dataroot.mkdir(parents=True, exist_ok=True)
@@ -104,10 +174,10 @@ def main():
                 (local_raw / name).mkdir(parents=True)
             case.update(nexrad_root=str(local_raw / "NEXRAD"),
                         mrms_feed=str(local_raw / "MRMS" / "{}"))
-            if options:
-                raise ValueError("COM download mode expects acquisition into fresh DATA")
             if os.path.lexists(raw):
-                raise FileExistsError(f"COM raw inputs already exist: {raw}")
+                raise FileExistsError(
+                    f"Raw DCOM appeared during acquisition setup: {raw}"
+                )
         else:
             for name in ("NEXRAD", "MRMS"):
                 target = raw / name
@@ -138,6 +208,11 @@ def main():
         subprocess.run([str(executable), str(local), *options], cwd=data, env=env, check=True)
 
         if stage == "download":
+            print(
+                "Validating newly acquired radar observations",
+                flush=True,
+            )
+            validate_inputs(case, local_raw)
             publish_tree(local_raw, raw)
         elif stage == "wdssii":
             publish_tree(data / "CLOUD_OBS", wdssii)

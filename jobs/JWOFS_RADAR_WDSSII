@@ -69,7 +69,9 @@ if [[ -z "${CDATE:-}" ]]; then
     fi
 fi
 
-export COMROOT="${COMROOT:-/scratch3/NCEPDEV/stmp/Jianping.Huang/com}"
+# COMROOT is supplied by the workflow environment.
+# An explicit radar case YAML may be used instead.
+export COMROOT="${COMROOT:-}"
 source "$HOMEwofs/ush/load_obs_radar_job_env.sh" "$@"
 
 args=("$@")

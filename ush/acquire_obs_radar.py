@@ -20,6 +20,18 @@ LEVELS = (
 )
 
 
+def dates(lower, upper):
+    """Yield all UTC dates intersecting the requested window."""
+
+    day = lower.date()
+
+    while day <= upper.date():
+
+        yield day.strftime("%Y%m%d")
+
+        day += timedelta(days=1)
+
+
 def objects(prefix, pattern):
     listing = subprocess.check_output([*AWS, "ls", prefix], text=True)
     for line in listing.splitlines():
@@ -71,14 +83,33 @@ def main():
 
     lower = start - timedelta(minutes=padding)
     upper = end + timedelta(minutes=padding)
-    day = start.strftime("%Y%m%d")
-    if lower.date() != upper.date() or day != cdate[:8]:
-        parser.error("This acquisition task requires a same-day padded scan window")
+    if not isinstance(cdate, str) or not re.fullmatch(r"[0-9]{10}", cdate):
+        parser.error("Expected quoted YYYYMMDDHH cdate")
+
+    initialization = datetime.strptime(cdate, "%Y%m%d%H")
+
+    if start < initialization:
+        parser.error("Analysis start precedes initialization")
+
+    nexrad_days = list(dates(lower, upper))
+
+    window = timedelta(minutes=3)
+
+    mrms_days = list(dates(start - window, end + window))
 
     nexrad = Path(nexrad_root)
-    mrms = Path(mrms_feed.format(day))
-    if not nexrad.is_absolute() or not mrms.is_absolute() or mrms_feed.count("{}") != 1:
-        parser.error("Expected absolute archive paths and one {} placeholder in mrms_feed")
+
+    if not isinstance(mrms_feed, str) or mrms_feed.count("{}") != 1:
+        parser.error("Expected one {} placeholder in mrms_feed")
+
+    if not nexrad.is_absolute() or any(
+        not Path(mrms_feed.format(day)).is_absolute()
+        for day in mrms_days
+    ):
+        parser.error("Expected absolute archive paths")
+
+    print(f"NEXRAD acquisition dates: {nexrad_days}", flush=True)
+    print(f"MRMS acquisition dates: {mrms_days}", flush=True)
 
     stations = sorted({station for case in cases for station in case["stations"]})
     if not stations or any(not re.fullmatch(r"[A-Z][A-Z0-9]{3}", s) for s in stations):
@@ -87,31 +118,99 @@ def main():
               for offset in range(0, int((end - start).total_seconds() // 60) + 1, interval)]
 
     downloads, missing = {}, []
-    for station in stations:
-        prefix = f"s3://unidata-nexrad-level2/{start:%Y/%m/%d}/{station}/"
-        pattern = re.compile(rf"{station}{day}_(\d{{6}})_V06")
-        selected = [name for stamp, name in objects(prefix, pattern)
-                    if lower.strftime("%H%M%S") <= stamp <= upper.strftime("%H%M%S")]
-        if not selected:
-            missing.append(f"NEXRAD {station}: no scans in the padded window")
-        for name in selected:
-            downloads[nexrad / day / station / name] = prefix + name, False
 
-    window = timedelta(minutes=3)
+    # NEXRAD: select scans using complete UTC timestamps.
+    for station in stations:
+
+        station_count = 0
+
+        for day in nexrad_days:
+
+            date = datetime.strptime(day, "%Y%m%d")
+
+            prefix = (
+                f"s3://unidata-nexrad-level2/"
+                f"{date:%Y/%m/%d}/{station}/"
+            )
+
+            pattern = re.compile(
+                rf"{station}{day}_(\d{{6}})_V06"
+            )
+
+            for stamp, name in objects(prefix, pattern):
+
+                scan_time = datetime.strptime(
+                    day + stamp, "%Y%m%d%H%M%S"
+                )
+
+                if lower <= scan_time <= upper:
+
+                    target = nexrad / day / station / name
+
+                    downloads[target] = prefix + name, False
+
+                    station_count += 1
+
+        if not station_count:
+
+            missing.append(
+                f"NEXRAD {station}: no scans in the padded window"
+            )
+
+    # MRMS: inventory all dates before selecting the closest
+    # elevation file for each analysis cycle.
     for level in LEVELS:
+
         product = f"MergedReflectivityQC_{level}"
-        prefix = f"s3://noaa-mrms-pds/CONUS/{product}/{day}/"
-        pattern = re.compile(rf"MRMS_{re.escape(product)}_{day}-(\d{{6}})\.grib2\.gz")
-        scans = [(datetime.strptime(day + stamp, "%Y%m%d%H%M%S"), name)
-                 for stamp, name in objects(prefix, pattern)]
+
+        scans = []
+
+        for day in mrms_days:
+
+            prefix = (
+                f"s3://noaa-mrms-pds/CONUS/{product}/{day}/"
+            )
+
+            pattern = re.compile(
+                rf"MRMS_{re.escape(product)}_{day}-(\d{{6}})\.grib2\.gz"
+            )
+
+            for stamp, name in objects(prefix, pattern):
+
+                scan_time = datetime.strptime(
+                    day + stamp, "%Y%m%d%H%M%S"
+                )
+
+                scans.append((scan_time, name, day, prefix))
+
         for cycle in cycles:
-            eligible = [(stamp, name) for stamp, name in scans
-                        if cycle - window <= stamp < cycle + window]
+
+            eligible = [
+                item for item in scans
+                if cycle - window <= item[0] < cycle + window
+            ]
+
             if not eligible:
-                missing.append(f"MRMS {cycle:%H:%M} UTC: missing level {level}")
+
+                missing.append(
+                    f"MRMS {cycle:%Y%m%d%H%M} UTC: "
+                    f"missing level {level}"
+                )
+
                 continue
-            _, name = min(eligible, key=lambda item: (abs(item[0] - cycle), item))
-            downloads[mrms / name] = prefix + name, True
+
+            _, name, day, prefix = min(
+                eligible,
+                key=lambda item: (
+                    abs(item[0] - cycle),
+                    item[0],
+                    item[1],
+                ),
+            )
+
+            target = Path(mrms_feed.format(day)) / name
+
+            downloads[target] = prefix + name, True
 
     if missing:
         raise SystemExit("\n".join(missing))

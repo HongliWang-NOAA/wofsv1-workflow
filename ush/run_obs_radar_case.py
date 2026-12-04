@@ -3,7 +3,6 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timedelta
 import os
 from pathlib import Path
 import re
@@ -11,6 +10,8 @@ import subprocess
 import sys
 
 import yaml
+
+from validate_obs_radar_schedule import validate_schedule
 
 
 def main():
@@ -55,8 +56,8 @@ def main():
             cycle_dir = (Path(template["domain_setup_root"]) / f"wofs.{cdate[:8]}"
                          / cdate[8:])
             if (not re.fullmatch(r"[A-Z0-9_]+", domain)
-                    or args.case != cycle_dir / domain / "config.yaml"):
-                parser.error(f"Expected RADAR_CASE_YAML under {cycle_dir}/<DOMAIN>/config.yaml")
+                    or args.case != cycle_dir / domain / "config.radar.yaml"):
+                parser.error(f"Expected RADAR_CASE_YAML under {cycle_dir}/<DOMAIN>/config.radar.yaml")
 
             nexrad = Path(template["nexrad_root"])
             if not nexrad.is_absolute():
@@ -75,6 +76,29 @@ def main():
 
     case_path = args.case.resolve(strict=True)
     case = yaml.safe_load(case_path.read_text())
+
+    if not isinstance(case, dict):
+        parser.error("Expected a radar case YAML mapping")
+
+    try:
+        schedule = validate_schedule(
+            case["cdate"],
+            case["start"],
+            case["end"],
+            case["interval_minutes"],
+            case.get("scan_padding_minutes", 0),
+        )
+    except (ValueError, KeyError) as exc:
+        parser.error(str(exc))
+
+    print(
+        f"Validated radar schedule: "
+        f"{schedule['num_cycles']} cycles, "
+        f"{schedule['stamps'][0]} -> "
+        f"{schedule['stamps'][-1]}",
+        flush=True,
+    )
+
     domain = case["domain"]
     stations = case["stations"]
     if not isinstance(domain, str) or not re.fullmatch(r"[A-Z0-9_]+", domain):
@@ -132,22 +156,11 @@ def main():
     if (not isinstance(cdate, str) or not re.fullmatch(r"[0-9]{10}", cdate)
             or not publish_root.is_absolute()):
         parser.error("Expected quoted YYYYMMDDHH cdate and an absolute publish_root")
-    datetime.strptime(cdate, "%Y%m%d%H")
     dest = publish_root / f"wofs.{cdate[:8]}" / cdate[8:] / domain / "OBS_RADAR"
     if not dest.parent.is_dir() or os.path.lexists(dest):
         parser.error(f"Expected a fresh publication destination with an existing parent: {dest}")
 
-    start, end = (datetime.strptime(case[key], "%Y%m%d%H%M") for key in ("start", "end"))
-    interval = case["interval_minutes"]
-    if (type(interval) is not int or interval < 1 or end < start
-            or (end - start).total_seconds() % (60 * interval)):
-        parser.error("Expected an aligned analysis schedule")
-
-    step = timedelta(minutes=interval)
-    stamps = [
-        (start + i * step).strftime("%Y%m%d%H%M")
-        for i in range((end - start) // step + 1)
-    ]
+    stamps = schedule["stamps"]
     try:
         allocated = int(os.environ.get("SLURM_CPUS_PER_TASK", "1"))
     except ValueError:
@@ -182,16 +195,13 @@ def main():
     task("publish")
 
     source_root = Path(case["run_root"]) / "processing" / "obs"
-    cycle = start
-    while cycle <= end:
-        stamp = cycle.strftime("%Y%m%d%H%M")
+    for stamp in stamps:
         hhmm = stamp[8:]
         for name in (f"{hhmm}-vrobs.nc", f"{hhmm}-dbzobs.nc", "cycle_complete.json"):
             source = source_root / stamp / name
             published = dest / stamp / name
             subprocess.run(["cmp", "--", str(source), str(published)], check=True)
         print(f"PASS: {domain} {hhmm} UTC published byte-for-byte", flush=True)
-        cycle += timedelta(minutes=interval)
 
 
 if __name__ == "__main__":

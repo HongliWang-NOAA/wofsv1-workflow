@@ -1,0 +1,76 @@
+#!/bin/bash
+# ============================================================================
+# JWOFS_OBS_SATELLITE_DOWNLOAD
+# Purpose: Acquire and validate raw satellite inputs, then stage them in DCOM.
+# Accepts one optional case YAML. Otherwise uses OBS_SATELLITE_CONFIG or the
+# default satellite case YAML under PARMwofs.
+# ============================================================================
+
+set -euo pipefail
+
+export TZ=UTC
+export KEEP_DATA="${KEEP_DATA:-NO}"
+
+job_name=${0##*/}
+printf 'Entering %s (job %s)\n' \
+    "$job_name" "${SLURM_JOB_ID:-${jobid:-interactive}}"
+date -u
+
+satellite_job_finish() {
+    local status=$1
+    if (( status == 0 )); then
+        printf 'JOB %s HAS COMPLETED NORMALLY.\n' "$job_name"
+    else
+        printf 'ERROR: %s failed with status %s\n' "$job_name" "$status" >&2
+    fi
+    date -u
+}
+trap 'satellite_job_finish "$?"' EXIT
+
+: "${HOMEwofs:?Set HOMEwofs to the workflow root}"
+
+export USHwofs="${USHwofs:-$HOMEwofs/ush}"
+export PARMwofs="${PARMwofs:-$HOMEwofs/parm}"
+export SCRIPTwofs="${SCRIPTwofs:-$HOMEwofs/scripts}"
+export PS4='+ $SECONDS + '
+
+if [[ "${OBS_SATELLITE_TRACE:-NO}" == YES ]]; then
+    set -x
+fi
+
+export OBS_SATELLITE_CONFIG_PYTHON="${OBS_SATELLITE_CONFIG_PYTHON:-$HOMEwofs/python_env/bin/python3}"
+
+unset PYTHONPATH PYTHONHOME
+export PYTHONNOUSERSITE=1
+
+export DCOMROOT="${DCOMROOT:-/scratch4/NCEPDEV/stmp/Jianping.Huang/dcom}"
+export OBS_SATELLITE_STAGE_ROOT="${OBS_SATELLITE_STAGE_ROOT:-$DCOMROOT/wofs/obs_satellite}"
+
+if (( $# > 1 )); then
+    printf 'Usage: %s [CASE_YAML]\n' "$job_name" >&2
+    exit 2
+fi
+
+source "$HOMEwofs/ush/resolve_obs_satellite_config.sh"
+
+case_yaml="$(resolve_obs_satellite_config "${1:-}")"
+
+export OBS_SATELLITE_CONFIG="$case_yaml"
+if [[ ! -f "$case_yaml" || ! -r "$case_yaml" || ! -s "$case_yaml" ]]; then
+    printf 'ERROR: Missing, unreadable, or empty case YAML: %s\n' "$case_yaml" >&2
+    exit 1
+fi
+
+if [[ ! -x "$OBS_SATELLITE_CONFIG_PYTHON" ]]; then
+    printf 'ERROR: Config Python is not executable: %s\n' \
+        "$OBS_SATELLITE_CONFIG_PYTHON" >&2
+    exit 1
+fi
+
+printf '\n%-16s %s\n' \
+    CASE "$case_yaml" \
+    DCOM "$OBS_SATELLITE_STAGE_ROOT" \
+    CONFIG_PYTHON "$OBS_SATELLITE_CONFIG_PYTHON" \
+    SLURM_JOB_ID "${SLURM_JOB_ID:-direct execution}"
+
+"$SCRIPTwofs/exwofs_obs_download.sh" "$case_yaml"

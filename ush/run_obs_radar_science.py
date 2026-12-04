@@ -12,16 +12,30 @@ def local_reflectivity(args):
     from wofs_radar.Config import AppConfiguration
     from wofs_radar.refl import prep_mrms
 
+    from select_obs_radar_mrms import select_mrms_files
+
     day = args.cycle.strftime("%Y%m%d")
+
     feed = Path(args.feed)
-    if not feed.is_absolute() or feed.name != day:
-        raise ValueError(f"Expected an absolute MRMS archive directory ending in {day}: {feed}")
+
+    if not feed.is_absolute() or not feed.is_dir():
+        raise ValueError(
+            f"Expected an absolute MRMS archive root: {feed}"
+        )
+
     settings = AppConfiguration.load(args.config)
     grid = prep_mrms._grid_dict
     window = prep_mrms._dt_window
-    files = prep_mrms.Get_Closest_Elevations_Local(
-        args.cycle, grid_dict=grid, window=window, data_root=str(feed.parent)
+
+    files = select_mrms_files(
+        args.cycle,
+        feed,
+        levels=grid["levels"],
+        window=window,
     )
+
+    for path in files:
+        print(f"Selected MRMS: {path}", flush=True)
     prefix = "MRMS_MergedReflectivityQC_"
     levels = {Path(path).name.removeprefix(prefix).split("_")[0] for path in files}
     expected = set(grid["levels"])
@@ -75,7 +89,10 @@ def main():
         from wofs_radar.vr.load_mrms_ppi import getTiltProducts
 
         AppConfiguration.load(args.config)
-        if not any(tilt["files"] for tilt in getTiltProducts(args.station, args.cycle)):
+        if not any(
+            len(tilt["files"]) >= 2
+            for tilt in getTiltProducts(args.station, args.cycle)
+        ):
             print(f"No eligible radar products for {args.station} at {args.cycle}")
             Path(args.config).with_name("no_eligible_scans").touch()
             return

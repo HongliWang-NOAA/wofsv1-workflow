@@ -248,6 +248,129 @@ def main():
         if values[name] != expected_files[name]:
             fail(f"Unexpected filename: {values[name]}")
 
+    # Radar observation configuration.
+    radar = config.get("obs_radar", {})
+
+    if not isinstance(radar, dict):
+        fail("obs_radar must be a YAML mapping")
+
+    radar_enabled = radar.get("enabled", False)
+
+    if type(radar_enabled) is not bool:
+        fail("obs_radar.enabled must be boolean")
+
+    values["OBS_RADAR_ENABLED"] = yes_no(
+        radar_enabled, "OBS_RADAR_ENABLED"
+    )
+
+    values["RADAR_CASE_CONFIG"] = expand(
+        files.get("radar_case_config", "config.radar.yaml")
+    )
+
+    if values["RADAR_CASE_CONFIG"] != "config.radar.yaml":
+        fail("Unexpected radar case configuration filename")
+
+    if radar_enabled:
+
+        mode = radar.get("acquisition_mode", "archive")
+
+        if mode not in ("archive", "download"):
+            fail("Invalid obs_radar.acquisition_mode")
+
+        padding = radar.get("scan_padding_minutes", 15)
+
+        if type(padding) is not int or padding < 0:
+            fail("Invalid obs_radar.scan_padding_minutes")
+
+        dcom = expand(
+            os.environ.get("RADAR_DCOM_ROOT")
+            or os.environ.get("DCOMROOT")
+            or radar["dcomroot"]
+        )
+
+        run_base = expand(
+            radar.get(
+                "run_root_base",
+                "${DATAROOT}/obs_radar"
+            )
+        )
+
+        if not Path(dcom).is_absolute():
+            fail("Radar DCOM root must be absolute")
+
+        if not Path(run_base).is_absolute():
+            fail("Radar run root must be absolute")
+
+        values["RADAR_DCOM_ROOT"] = dcom
+
+        values["OBS_RADAR_ACQUISITION_MODE"] = mode
+
+        values["OBS_RADAR_SCAN_PADDING"] = str(padding)
+
+        values["OBS_RADAR_RUN_ROOT_BASE"] = run_base
+
+    # Satellite observation configuration.
+    satellite = config.get("obs_satellite", {})
+
+    if not isinstance(satellite, dict):
+        fail("obs_satellite must be a YAML mapping")
+
+    enabled = satellite.get("enabled", False)
+
+    if type(enabled) is not bool:
+        fail("obs_satellite.enabled must be boolean")
+
+    values["OBS_SATELLITE_ENABLED"] = yes_no(
+        enabled, "OBS_SATELLITE_ENABLED"
+    )
+
+    values["SATELLITE_CONFIG"] = expand(
+        files.get("satellite_config", "config.satellite.yaml")
+    )
+
+    if values["SATELLITE_CONFIG"] != "config.satellite.yaml":
+        fail("Unexpected satellite configuration filename")
+
+    if enabled:
+
+        goes_id = satellite.get("goes_id")
+
+        if type(goes_id) is not int or not 10 <= goes_id <= 99:
+            fail("obs_satellite.goes_id must be a two-digit integer")
+
+        cwp = satellite.get("cwp")
+        abi = satellite.get("abi")
+
+        if type(cwp) is not bool or type(abi) is not bool:
+            fail("Satellite CWP and ABI settings must be boolean")
+
+        if not (cwp or abi):
+            fail("Enable at least one satellite product")
+
+        sky_mode = satellite.get("abi_sky_mode", "clear")
+
+        if sky_mode not in ("clear", "all"):
+            fail("Satellite ABI sky mode must be clear or all")
+
+        values["OBS_SATELLITE_GOES_ID"] = str(goes_id)
+
+        values["OBS_SATELLITE_CWP"] = yes_no(
+            cwp, "OBS_SATELLITE_CWP"
+        )
+
+        values["OBS_SATELLITE_ABI"] = yes_no(
+            abi, "OBS_SATELLITE_ABI"
+        )
+
+        values["OBS_SATELLITE_ABI_SKY_MODE"] = sky_mode
+
+    else:
+
+        values["OBS_SATELLITE_GOES_ID"] = ""
+        values["OBS_SATELLITE_CWP"] = "NO"
+        values["OBS_SATELLITE_ABI"] = "NO"
+        values["OBS_SATELLITE_ABI_SKY_MODE"] = ""
+
     # Runtime configuration.
     values["SENDCOM"] = yes_no(
         override("SENDCOM", runtime["sendcom"]),

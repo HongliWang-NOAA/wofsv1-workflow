@@ -51,13 +51,111 @@ echo "===== Step 2: Generate runtime configuration ====="
     "${USH}/generate_domain_runtime_config.py"
 
 echo
-echo "===== Step 3: Validate domain products ====="
+echo "===== Step 3: Generate satellite configuration ====="
+
+if [[ "${OBS_SATELLITE_ENABLED:-NO}" == YES ]]; then
+
+    (
+        set -euo pipefail
+
+        # Reuse the common DA cycling schedule.
+        source "${DATA}/${RUNTIME_CONFIG}"
+
+        : "${DA_START_CDATE:?}"
+        : "${DA_END_CDATE:?}"
+        : "${cycleinterval:?}"
+        : "${SATELLITE_CONFIG:?}"
+        : "${DOMAIN_SETUP_CONFIG:?}"
+
+        # DOMAIN_SETUP uses a versioned COMROOT.
+        # The satellite YAML retains the unversioned COM root.
+        case "${COMROOT%/}" in
+            */wofs/v1.0)
+                satellite_comroot="${COMROOT%/}"
+                satellite_comroot="${satellite_comroot%/wofs/v1.0}"
+                ;;
+            *)
+                echo "[ERROR] Unexpected DOMAIN_SETUP COMROOT: ${COMROOT}" >&2
+                exit 1
+                ;;
+        esac
+
+        expected_domain="${satellite_comroot}/wofs/v1.0/wofs.${PDY}/${cyc}/${region}"
+
+        if [[ "${COMOUT_DOMAIN%/}" != "${expected_domain}" ]]; then
+            echo "[ERROR] Satellite and DOMAIN_SETUP COM paths differ" >&2
+            exit 1
+        fi
+
+        if [[ "${DA_START_CDATE}" != "${CDATE}00" ]]; then
+            echo "[ERROR] Unexpected DA start time: ${DA_START_CDATE}" >&2
+            exit 1
+        fi
+
+        satellite_work_root="${DATAROOT}/obs_satellite/${CDATE}/${region}"
+
+        "${WOFS_PYTHON}" \
+            "${USH}/prepare_obs_satellite_case.py" \
+            --domain "${region}" \
+            --domain-start-time "${CDATE}" \
+            --cycle-end "${DA_END_CDATE}" \
+            --cycle-interval "${cycleinterval}" \
+            --domain-setup-config "${DOMAIN_SETUP_CONFIG}" \
+            --comroot "${satellite_comroot}" \
+            --validation-root "${satellite_work_root}" \
+            --output "${DATA}/${SATELLITE_CONFIG}"
+
+        echo "[PASS] Satellite configuration generated"
+
+    )
+
+    # The helper's lock belongs to this private DOMAIN_SETUP DATA.
+    # Generation has finished and the helper has released its lock.
+    rm -f -- "${DATA}/.config.satellite.lock"
+
+else
+
+    echo "OBS_SATELLITE_ENABLED=NO: generation skipped"
+
+fi
+
+echo
+echo "===== Step 4: Generate radar configuration ====="
+
+if [[ "${OBS_RADAR_ENABLED:-NO}" == YES ]]; then
+
+    (
+        set -euo pipefail
+
+        # Reuse the DA schedule generated in Step 2.
+        source "${DATA}/${RUNTIME_CONFIG}"
+
+        "${WOFS_PYTHON}" \
+            "${USH}/prepare_obs_radar_case.py"
+    )
+
+else
+
+    echo "OBS_RADAR_ENABLED=NO: generation skipped"
+
+fi
+
+echo
+echo "===== Step 5: Validate domain products ====="
 
 products=(
     "${RADAR_CONFIG}"
     "${DOMAIN_PLOT}"
     "${RUNTIME_CONFIG}"
 )
+
+if [[ "${OBS_SATELLITE_ENABLED:-NO}" == YES ]]; then
+    products+=("${SATELLITE_CONFIG}")
+fi
+
+if [[ "${OBS_RADAR_ENABLED:-NO}" == YES ]]; then
+    products+=("${RADAR_CASE_CONFIG}")
+fi
 
 for name in "${products[@]}"; do
 
@@ -72,7 +170,7 @@ for name in "${products[@]}"; do
 done
 
 echo
-echo "===== Step 4: Publish domain products ====="
+echo "===== Step 6: Publish domain products ====="
 
 if [[ "${SENDCOM}" == YES ]]; then
 
@@ -135,4 +233,3 @@ echo " region = ${region}"
 echo " WORK   = ${DATA}"
 echo " COM    = ${COMOUT_DOMAIN}"
 echo "======================================================"
-

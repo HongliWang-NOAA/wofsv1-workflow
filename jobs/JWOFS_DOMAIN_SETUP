@@ -128,9 +128,25 @@ fi
 # Remove DATA only after successful processing and publication.
 if [[ "${SENDCOM}" == YES && "${KEEPDATA}" == NO ]]; then
 
+    # Determine the required domain products.
+    products=(
+        "${RADAR_CONFIG}"
+        "${DOMAIN_PLOT}"
+        "${RUNTIME_CONFIG}"
+    )
+
+    if [[ "${OBS_SATELLITE_ENABLED:-NO}" == YES ]]; then
+        : "${SATELLITE_CONFIG:?}"
+        products+=("${SATELLITE_CONFIG}")
+    fi
+
+    if [[ "${OBS_RADAR_ENABLED:-NO}" == YES ]]; then
+        : "${RADAR_CASE_CONFIG:?}"
+        products+=("${RADAR_CASE_CONFIG}")
+    fi
+
     # Confirm all required COM products match the generated files.
-    for name in         "${RADAR_CONFIG}"         "${DOMAIN_PLOT}"         "${RUNTIME_CONFIG}"
-    do
+    for name in "${products[@]}"; do
 
         if [[ ! -s "${COMOUT_DOMAIN}/${name}" ]] ||
            ! cmp -s -- "${DATA}/${name}" "${COMOUT_DOMAIN}/${name}"
@@ -162,11 +178,13 @@ if [[ "${SENDCOM}" == YES && "${KEEPDATA}" == NO ]]; then
 
     fi
 
-    # DOMAIN_SETUP generates only three products. Remove those
-    # explicitly rather than recursively deleting directories.
+    # Remove only verified domain products.
+    # Never recursively delete the DATA directory.
     cd "${HOMEwofs}"
 
-    rm --         "${DATA}/${RADAR_CONFIG}"         "${DATA}/${DOMAIN_PLOT}"         "${DATA}/${RUNTIME_CONFIG}"
+    for name in "${products[@]}"; do
+        rm -- "${DATA}/${name}"
+    done
 
     if ! rmdir -- "${DATA}"; then
 
@@ -185,4 +203,3 @@ fi
 
 echo "[PASS] JWOFS_DOMAIN_SETUP completed successfully"
 echo "CDATE=${CDATE} region=${region}"
-

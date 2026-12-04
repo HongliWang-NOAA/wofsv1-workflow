@@ -1,0 +1,348 @@
+#!/bin/bash
+# ============================================================================
+# JWOFS_OBS_SATELLITE
+# Purpose: Process satellite observations and publish them to COM.
+# Accepts YYYYMMDDHHMM GEO_EM WORK_ROOT COMOUT GOES_ID.
+# With no arguments, resolve the case from the WoFS COM environment.
+# ============================================================================
+
+set -euo pipefail
+
+satellite_job_name=${0##*/}
+printf 'Entering %s (job %s)\n' \
+    "$satellite_job_name" "${SLURM_JOB_ID:-${jobid:-interactive}}"
+date -u
+
+satellite_job_finish() {
+    local status=$1
+
+    if [[ -n "${satellite_data:-}" ]]; then
+        if [[ "$KEEP_DATA" == YES ]]; then
+            printf 'Retained DATA: %s\n' "$satellite_data"
+        elif ! rm -rf -- "$satellite_data"; then
+            printf 'ERROR: Could not remove DATA: %s\n' "$satellite_data" >&2
+            if (( status == 0 )); then
+                status=1
+            fi
+        fi
+    fi
+    if (( status == 0 )); then
+        printf 'JOB %s HAS COMPLETED NORMALLY.\n' "$satellite_job_name"
+    else
+        printf 'ERROR: %s failed with status %s\n' \
+            "$satellite_job_name" "$status" >&2
+    fi
+    date -u
+    exit "$status"
+}
+
+trap 'satellite_job_finish "$?"' EXIT
+
+: "${HOMEwofs:?Set HOMEwofs to the workflow root}"
+
+# Use the WoFS venv and pinned SATELLITE external by default.
+export OBS_SATELLITE_ENV_PREFIX="${OBS_SATELLITE_ENV_PREFIX:-$HOMEwofs/python_env_satellite}"
+export OBS_SATELLITE_CONFIG_PYTHON="${OBS_SATELLITE_CONFIG_PYTHON:-$HOMEwofs/python_env/bin/python3}"
+export OBS_SATELLITE_PACKAGE_DIR="${OBS_SATELLITE_PACKAGE_DIR:-$HOMEwofs/sorc/SATELLITE/wofs_satellite}"
+export DCOMROOT="${DCOMROOT:-/scratch4/NCEPDEV/stmp/Jianping.Huang/dcom}"
+export OBS_SATELLITE_STAGE_ROOT="${OBS_SATELLITE_STAGE_ROOT:-$DCOMROOT/wofs/obs_satellite}"
+
+source "$HOMEwofs/ush/resolve_obs_satellite_config.sh"
+
+load_satellite_config() {
+    local config config_python settings
+    local -a fields
+
+: "${OBS_SATELLITE_ENV_PREFIX:?Export the satellite Conda environment path}"
+: "${OBS_SATELLITE_STAGE_ROOT:?Export the staged input root}"
+
+
+: "${SLURM_ARRAY_TASK_ID:?A YAML run requires a Slurm array task ID}"
+config="$(resolve_obs_satellite_config "${1:-}")"
+
+export OBS_SATELLITE_CONFIG="$config"
+
+printf 'Satellite configuration: %s\n' "$config" >&2
+config_python="${OBS_SATELLITE_CONFIG_PYTHON:-$HOMEwofs/python_env/bin/python3}"
+
+settings="$("$config_python" - "$config" "$OBS_SATELLITE_STAGE_ROOT" \
+    "$SLURM_ARRAY_TASK_ID" <<'PY'
+from datetime import datetime
+from pathlib import Path
+import re
+import sys
+
+try:
+    import yaml
+except ImportError:
+    sys.exit("YAML loader needs PyYAML. Set OBS_SATELLITE_CONFIG_PYTHON to a Python with PyYAML installed.")
+
+config_path, stage_root, task_id = sys.argv[1:]
+
+
+def component(value, label):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", value):
+        raise ValueError(f"Invalid {label}: {value!r}")
+    return value
+
+
+def absolute_path(value, label):
+    if not isinstance(value, str) or "\n" in value or "\r" in value:
+        raise ValueError(f"Invalid {label}: {value!r}")
+    path = Path(value)
+    if not path.is_absolute():
+        raise ValueError(f"{label} must be an absolute path")
+    return path
+
+
+def nonempty(path):
+    return path.is_file() and path.stat().st_size > 0
+
+
+try:
+    with open(config_path, encoding="utf-8") as stream:
+        cfg = yaml.safe_load(stream)
+
+    domain = component(cfg["domain"], "domain")
+    run = component(cfg.get("run", "wofs"), "run")
+    version = component(cfg.get("com_version", "v1.0"), "com_version")
+    goes = str(cfg["goes_id"])
+    if not re.fullmatch(r"[0-9]{2}", goes):
+        raise ValueError("goes_id must be a two-digit satellite ID")
+
+    com_root = absolute_path(cfg["com_root"], "com_root")
+    validation_root = absolute_path(cfg["validation_root"], "validation_root")
+    stage_root = absolute_path(stage_root, "OBS_SATELLITE_STAGE_ROOT")
+
+    products = cfg["products"]
+    cwp, abi = products["cwp"], products["abi"]
+    if type(cwp) is not bool or type(abi) is not bool or not (cwp or abi):
+        raise ValueError("Set products.cwp and products.abi to true or false and enable at least one")
+    sky_id = {"clear": "1", "all": "0"}[products.get("abi_sky_mode", "clear")]
+
+    cycles = cfg["cycles"]
+    if not isinstance(cycles, list) or not cycles:
+        raise ValueError("cycles must be a nonempty list")
+
+    resolved = []
+    seen = set()
+    missing = []
+    for case in cycles:
+        cycle = case["time"]
+        if not isinstance(cycle, str) or not re.fullmatch(r"[0-9]{12}", cycle):
+            raise ValueError("Quote each cycle time as YYYYMMDDHHMM")
+        datetime.strptime(cycle, "%Y%m%d%H%M")
+        if cycle in seen:
+            raise ValueError(f"Duplicate cycle: {cycle}")
+        seen.add(cycle)
+
+        staged = case["staged_input_dir"]
+        if not isinstance(staged, str) or not staged or "\n" in staged or "\r" in staged:
+            raise ValueError(f"Invalid staged_input_dir for {cycle}")
+        relative = Path(staged)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise ValueError(f"Use a path relative to OBS_SATELLITE_STAGE_ROOT for {cycle}")
+
+        inputs = stage_root / relative
+        cwp_input = inputs / "cwp_larc.nc"
+        abi_input = inputs / "TB"
+        # Keep GEOGRID and COM anchored to domain initialization.
+        # Legacy case YAMLs without domain_start_time retain their
+        # original observation-hour directory convention.
+
+        domain_start = cfg.get("domain_start_time")
+
+        if domain_start is None:
+            domain_start = cycle[:10]
+
+        if (
+            not isinstance(domain_start, str)
+            or not re.fullmatch(r"[0-9]{10}", domain_start)
+        ):
+            raise ValueError(
+                "domain_start_time must be a quoted YYYYMMDDHH value"
+            )
+
+        initial = datetime.strptime(
+            domain_start, "%Y%m%d%H"
+        )
+
+        analysis = datetime.strptime(
+            cycle, "%Y%m%d%H%M"
+        )
+
+        if analysis < initial:
+            raise ValueError(
+                f"Observation {cycle} precedes domain initialization"
+            )
+
+        com_domain = (
+            com_root / "wofs" / version
+            / f"{run}.{domain_start[:8]}"
+            / domain_start[8:10] / domain
+        )
+        if cfg.get("domain_start_time") is not None:
+            if (analysis - initial).total_seconds() >= 86400:
+                raise ValueError(
+                    "Satellite schedule must be shorter than 24 hours "
+                    "with the current HHMM output filenames"
+                )
+
+        grid = com_domain / "WPS" / "GEOGRID" / "geo_em.d01.nc"
+        comout = com_domain / "obs"
+        resolved.append((cycle, grid, comout, cwp_input, abi_input))
+
+    task_index = int(task_id)
+    if not 0 <= task_index < len(resolved):
+        raise ValueError(f"Array task index out of range: {task_id}")
+    selected = [resolved[task_index]]
+
+    for cycle, grid, _, cwp_input, abi_input in selected:
+        required = [grid]
+        if cwp:
+            required.append(cwp_input)
+        if abi:
+            required.append(abi_input / "cth.nc")
+            if not any(nonempty(path) for path in abi_input.glob("ch*_TB.nc")):
+                missing.append(f"{cycle}: no nonempty ch*_TB.nc in {abi_input}")
+        missing.extend(
+            f"{cycle}: missing or empty {path}"
+            for path in required if not nonempty(path)
+        )
+
+    if missing:
+        sys.exit("\n".join(missing))
+
+    cycle, grid, comout, cwp_input, abi_input = selected[0]
+    print(domain, run, version, com_root, validation_root, goes,
+          "YES" if cwp else "NO", "YES" if abi else "NO", sky_id,
+          cycle, grid, comout, cwp_input, abi_input, sep="\n")
+except (KeyError, TypeError, ValueError, OSError, yaml.YAMLError) as error:
+    sys.exit(f"{config_path}: {error}")
+PY
+)"
+
+mapfile -t fields <<< "$settings"
+
+export domain="${fields[0]}" RUN="${fields[1]}"
+export OBS_SATELLITE_COM_VERSION="${fields[2]}" COMROOT="${fields[3]}"
+export OBS_SATELLITE_WORK_ROOT="${fields[4]}/work"
+export OBS_SATELLITE_GOES_ID="${fields[5]}"
+export OBS_SATELLITE_CWP="${fields[6]}" OBS_SATELLITE_ABI="${fields[7]}"
+export OBS_SATELLITE_SKY_ID="${fields[8]}"
+export CDATE="${fields[9]}" OBS_SATELLITE_GEO_EM="${fields[10]}"
+export OBS_SATELLITE_COMOUT="${fields[11]}"
+export OBS_SATELLITE_CWP_INPUT="${fields[12]}"
+export OBS_SATELLITE_ABI_INPUT_DIR="${fields[13]}"
+}
+
+if (( $# == 1 )) || { (( $# == 0 )) && [[ -n "${SLURM_ARRAY_TASK_ID:-}" ]]; }; then
+    load_satellite_config "$@"
+    set --
+fi
+
+: "${OBS_SATELLITE_ENV_PREFIX:?Set OBS_SATELLITE_ENV_PREFIX}"
+
+export USHwofs="${USHwofs:-$HOMEwofs/ush}"
+export PARMwofs="${PARMwofs:-$HOMEwofs/parm}"
+export EXECwofs="${EXECwofs:-$HOMEwofs/exec}"
+export FIXwofs="${FIXwofs:-$HOMEwofs/fix}"
+export PS4='+ $SECONDS + '
+
+if [[ "${OBS_SATELLITE_TRACE:-NO}" == YES ]]; then
+    set -x
+fi
+
+env_bin="$(cd "$OBS_SATELLITE_ENV_PREFIX/bin" && pwd -P)"
+for interpreter in python python3; do
+    if [[ ! -x "$env_bin/$interpreter" ]]; then
+        printf 'ERROR: Missing interpreter: %s/%s\n' \
+            "$env_bin" "$interpreter" >&2
+        exit 1
+    fi
+done
+
+export PATH="$env_bin:$PATH"
+"$env_bin/python" -c 'import netCDF4'
+
+case $# in
+    5)
+        args=("$@")
+        ;;
+    0)
+        : "${COMROOT:?Set COMROOT to the COM root}"
+        : "${domain:?Set domain, for example CSP}"
+        : "${OBS_SATELLITE_WORK_ROOT:?Set OBS_SATELLITE_WORK_ROOT}"
+        : "${OBS_SATELLITE_GOES_ID:?Set OBS_SATELLITE_GOES_ID, for example 19}"
+
+        cdate="${CDATE:-${PDY:-}${cyc:-}}"
+        case "$cdate" in
+            [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9])
+                cycle_time="${cdate}${OBS_SATELLITE_MINUTE:-00}"
+                ;;
+            [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9])
+                cycle_time="$cdate"
+                ;;
+            *)
+                printf 'ERROR: Set CDATE to YYYYMMDDHH or YYYYMMDDHHMM, or set PDY and cyc.\n' >&2
+                exit 2
+                ;;
+        esac
+
+        run="${RUN:-wofs}"
+        version="${OBS_SATELLITE_COM_VERSION:-v1.0}"
+        com_domain="${COMROOT%/}/wofs/$version/$run.${cycle_time:0:8}/${cycle_time:8:2}/$domain"
+
+        args=(
+            "$cycle_time"
+            "${OBS_SATELLITE_GEO_EM:-$com_domain/WPS/GEOGRID/geo_em.d01.nc}"
+            "$OBS_SATELLITE_WORK_ROOT"
+            "${OBS_SATELLITE_COMOUT:-$com_domain/obs}"
+            "$OBS_SATELLITE_GOES_ID"
+        )
+        ;;
+    *)
+        printf 'Usage: %s [YYYYMMDDHHMM GEO_EM WORK_ROOT COMOUT GOES_ID]\n' \
+            "$satellite_job_name" >&2
+        exit 2
+        ;;
+esac
+
+printf '\n%-16s %s\n' \
+    CYCLE "${args[0]}" \
+    DOMAIN "${domain:-from grid argument}" \
+    GEO_EM "${args[1]}" \
+    WORK_ROOT "${args[2]}" \
+    COMOUT "${args[3]}" \
+    GOES_ID "${args[4]}" \
+    SLURM_JOB_ID "${SLURM_JOB_ID:-direct execution}"
+
+export KEEP_DATA="${KEEP_DATA:-NO}"
+case "$KEEP_DATA" in
+    YES|NO) ;;
+    *)
+        printf 'ERROR: KEEP_DATA must be YES or NO, got %s\n' "$KEEP_DATA" >&2
+        exit 2
+        ;;
+esac
+
+# Only register DATA for cleanup after this job has created it.
+jobid="${SLURM_JOB_ID:-${jobid:-$$}}"
+if [[ ! "$jobid" =~ ^[A-Za-z0-9_-]+$ ]]; then
+    printf 'ERROR: Invalid job ID: %s\n' "$jobid" >&2
+    exit 2
+fi
+
+mkdir -p -- "${args[2]}"
+work_root="$(cd "${args[2]}" && pwd -P)"
+data_path="$work_root/obs_satellite.$jobid"
+if ! mkdir -- "$data_path"; then
+    printf 'ERROR: Could not create a new DATA directory: %s\n' "$data_path" >&2
+    exit 1
+fi
+
+satellite_data="$data_path"
+export DATA="$satellite_data"
+printf '%-16s %s\n' DATA "$DATA" KEEP_DATA "$KEEP_DATA"
+
+"$HOMEwofs/scripts/exwofs_obs_satellite.sh" "${args[@]}"

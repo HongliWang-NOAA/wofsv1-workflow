@@ -55,8 +55,14 @@ if [[ -z "${RADAR_CASE_YAML:-}" ]] &&
     : "${PDY:?ERROR: Set PDY or CDATE}"
     : "${cyc:?ERROR: Set cyc or CDATE}"
     : "${domain:?ERROR: domain must be defined}"
-    com_version="${RADAR_COM_VERSION:-${wofs_ver:-}}"
-    : "${com_version:?ERROR: Set RADAR_COM_VERSION or wofs_ver}"
+    # COM directory version is independent of the software version.
+    com_version="${RADAR_COM_VERSION:-v1.0}"
+
+    if [[ ! "$com_version" =~ ^v[0-9]+([.][0-9]+)*$ ||
+          ! "$RUN" =~ ^[A-Za-z0-9_-]+$ ]]; then
+        echo "ERROR: Invalid radar COM version or RUN" >&2
+        exit 1
+    fi
 
     if [[ "$COMROOT" != /* || ! "$PDY" =~ ^[0-9]{8}$ ||
           ! "$cyc" =~ ^(0[0-9]|1[0-9]|2[0-3])$ ||
@@ -65,5 +71,20 @@ if [[ -z "${RADAR_CASE_YAML:-}" ]] &&
         exit 1
     fi
 
-    export RADAR_CASE_YAML="${COMROOT%/}/wofs/${com_version}/${RUN}.${PDY}/${cyc}/${domain}/config.yaml"
+    # Accept both versioned and unversioned COMROOT.
+    radar_comroot="${COMROOT%/}"
+
+    case "$radar_comroot" in
+        */wofs/"$com_version")
+            ;;
+        */wofs/v*)
+            echo "ERROR: COMROOT version conflicts with RADAR_COM_VERSION" >&2
+            exit 1
+            ;;
+        *)
+            radar_comroot="${radar_comroot}/wofs/${com_version}"
+            ;;
+    esac
+
+    export RADAR_CASE_YAML="${radar_comroot}/${RUN}.${PDY}/${cyc}/${domain}/config.radar.yaml"
 fi

@@ -70,7 +70,8 @@ if [[ -z "${CDATE:-}" ]]; then
     fi
 fi
 
-export COMROOT="${COMROOT:-/scratch3/NCEPDEV/stmp/Jianping.Huang/com}"
+export COMROOT="${COMROOT:-}"
+
 source "$HOMEwofs/ush/load_obs_radar_job_env.sh" "$@"
 
 case_yaml=${1:-${RADAR_CASE_YAML:?ERROR: No case YAML resolved}}

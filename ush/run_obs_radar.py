@@ -94,18 +94,42 @@ def scan_files(archive, station, lower, upper):
                 yield require_file(path)
 
 
-def require_mrms(config, day):
-    feed = absolute(config["mrms_feed"].format(day))
-    if not any(path.is_file() and path.stat().st_size for path in feed.glob("*.grib2.gz")):
-        raise FileNotFoundError(f"No archived MRMS GRIB2 files under {feed}")
-    return feed
+def require_mrms(config, cycle):
+    """Validate the complete MRMS stack for one analysis cycle."""
+
+    from select_obs_radar_mrms import select_mrms_files
+
+    template = config["mrms_feed"]
+
+    if not isinstance(template, str) or template.count("{}") != 1:
+        raise ValueError("Expected one date placeholder in mrms_feed")
+
+    feed = Path(template)
+
+    if not feed.is_absolute() or feed.name != "{}":
+        raise ValueError(
+            "Expected an absolute MRMS feed ending in /{}"
+        )
+
+    root = feed.parent
+
+    analysis = datetime.strptime(cycle, "%Y%m%d%H%M")
+
+    files = select_mrms_files(analysis, root)
+
+    print(
+        f"MRMS {cycle}: validated {len(files)} elevation files",
+        flush=True,
+    )
+
+    return root
 
 
 def station_wdssii(config, root, station, day, scans):
     # The installed legacy worker takes an event date and an input tree of stations.
     worker = require_file(absolute(config["wdssii_worker"]))
-    output = root / "WDSSII"
-    output.mkdir(exist_ok=True)
+    output = root / "WDSSII" / day
+    output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=f".{station}-", dir=output) as tmp:
         work = Path(tmp)
         source = work / "input" / station
@@ -131,22 +155,91 @@ def station_wdssii(config, root, station, day, scans):
 
 
 def stage_outputs(root, stations, days):
+    """Stage WDSS-II products using their actual UTC dates."""
+
     target = root / "CLOUD_OBS"
+
+    if os.path.lexists(target):
+        raise FileExistsError(target)
+
+    days = set(days)
+
+    source_root = root / "WDSSII"
+
+    if not source_root.is_dir():
+        raise FileNotFoundError(source_root)
+
     with TemporaryDirectory(prefix=".stage-", dir=root) as tmp:
+
         staged = Path(tmp) / "CLOUD_OBS"
+
         staged.mkdir()
+
         for station in stations:
+
             for field in FIELDS:
-                source = root / "WDSSII" / station / field
-                for day in days:
-                    files = sorted(p for p in source.rglob(f"{day}*.netcdf")
-                                   if p.is_file() and p.stat().st_size)
-                    if not files:
-                        raise ValueError(f"No staged {field} for {station} on {day}")
-                    for path in files:
-                        dest = staged / day / "Radar" / station / field / path.relative_to(source)
-                        dest.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(path, dest)
+
+                count = 0
+
+                for input_day in sorted(source_root.iterdir()):
+
+                    if not input_day.is_dir():
+                        continue
+
+                    if not re.fullmatch(
+                        r"[0-9]{8}", input_day.name
+                    ):
+                        continue
+
+                    source = input_day / station / field
+
+                    if not source.is_dir():
+                        continue
+
+                    for path in sorted(source.rglob("*.netcdf")):
+
+                        if not path.is_file() or not path.stat().st_size:
+                            continue
+
+                        day = path.name[:8]
+
+                        if day not in days:
+                            continue
+
+                        dest = (
+                            staged / day / "Radar"
+                            / station / field
+                            / path.relative_to(source)
+                        )
+
+                        dest.parent.mkdir(
+                            parents=True, exist_ok=True
+                        )
+
+                        if dest.exists():
+
+                            subprocess.run(
+                                ["cmp", "--", str(path), str(dest)],
+                                check=True,
+                            )
+
+                        else:
+
+                            shutil.copy2(path, dest)
+
+                        count += 1
+
+                if not count:
+
+                    raise ValueError(
+                        f"No staged {field} for {station}"
+                    )
+
+                print(
+                    f"{station}: staged {count} {field} files",
+                    flush=True,
+                )
+
         staged.rename(target)
 
 
@@ -185,9 +278,25 @@ from pathlib import Path
 
 source, script, *args = sys.argv[1:]
 source = Path(source).resolve()
+script = str(Path(script).resolve())
+
 sys.path.insert(0, str(source))
+sys.path.insert(0, str(Path(script).parent))
 
 from wofs_radar.refl import prep_mrms
+import select_obs_radar_mrms
+
+selector = Path(select_obs_radar_mrms.__file__).resolve()
+expected_selector = Path(script).with_name(
+    "select_obs_radar_mrms.py"
+).resolve()
+
+if selector != expected_selector:
+    raise SystemExit(
+        f"Unexpected MRMS selector: {selector}"
+    )
+
+print(f"MRMS selector: {selector}", flush=True)
 
 writer = Path(prep_mrms.__file__).resolve()
 expected = (source / "wofs_radar/refl/prep_mrms.py").resolve()
@@ -206,9 +315,30 @@ def process_station(config, root, cycle, station, geometry):
     station_root = root / "processing" / "stations" / cycle
     station_root.mkdir(parents=True, exist_ok=True)
     day, hhmm = cycle[:8], cycle[8:]
+    analysis = datetime.strptime(cycle, "%Y%m%d%H%M")
+
+    previous_day = (
+        analysis - timedelta(days=1)
+    ).strftime("%Y%m%d")
+
+    candidate_days = (day, previous_day)
+
     for field in FIELDS:
-        if not (root / "CLOUD_OBS" / day / "Radar" / station / field).is_dir():
-            raise FileNotFoundError(f"Missing staged {field} for {station} on {day}")
+
+        available = any(
+            (
+                root / "CLOUD_OBS" / candidate
+                / "Radar" / station / field
+            ).is_dir()
+            for candidate in candidate_days
+        )
+
+        if not available:
+            print(
+                f"No staged {field} for {station} "
+                f"on {candidate_days}; checking eligibility",
+                flush=True,
+            )
     with TemporaryDirectory(prefix=f".{station}-", dir=station_root) as tmp:
         work = Path(tmp)
         app = application_config(config, root, work, cycle)
@@ -262,7 +392,7 @@ def merge_cycle(config, root, cycle, stations, geometry):
             raise ValueError(f"Expected one combined VR output for {cycle}, found {products}")
         app = application_config(config, root, mrms, cycle, mrms=True)
         radar_tool(config, "reflectivity", cycle, geometry["LON"], geometry["LAT"],
-                   app, geometry["GEO"], require_mrms(config, day))
+                   app, geometry["GEO"], require_mrms(config, cycle))
         dbz = require_file(mrms / day / f"obs_seq_RF_{day}_{hhmm}.nc")
         vr_name, dbz_name = f"{hhmm}-vrobs.nc", f"{hhmm}-dbzobs.nc"
         require_file(products[0]).rename(target / vr_name)
@@ -312,8 +442,6 @@ def main():
     root = absolute(config["run_root"])
     root.mkdir(parents=True, exist_ok=True)
     if stage in {"download", "wdssii"}:
-        if lower.date() != upper.date() or lower.strftime("%Y%m%d") != cdate[:8]:
-            parser.error("WDSS-II input currently requires a same-day padded scan window")
         archive = absolute(config["nexrad_root"])
         if stage == "download":
             if config.get("download_command"):
@@ -325,16 +453,38 @@ def main():
             for station in stations:
                 if not list(scan_files(archive, station, lower, upper)):
                     raise ValueError(f"No archived NEXRAD scans in the window for {station}")
-            for day in dates(start, end):
-                require_mrms(config, day)
+            analysis = start
+            while analysis <= end:
+                require_mrms(config, analysis.strftime("%Y%m%d%H%M"))
+                analysis += timedelta(minutes=interval)
         else:
             station = task[0]
             scans = list(scan_files(archive, station, lower, upper))
             if not scans:
                 raise ValueError(f"No archived NEXRAD scans in the window for {station}")
-            station_wdssii(config, root, station, cdate[:8], scans)
+            scans_by_day = {}
+
+            for scan in scans:
+
+                day = scan.name[4:12]
+
+                datetime.strptime(day, "%Y%m%d")
+
+                scans_by_day.setdefault(day, []).append(scan)
+
+            for day, day_scans in sorted(scans_by_day.items()):
+
+                print(
+                    f"{station}: converting {len(day_scans)} "
+                    f"NEXRAD scans for {day}",
+                    flush=True,
+                )
+
+                station_wdssii(
+                    config, root, station, day, day_scans
+                )
     elif stage == "stage":
-        stage_outputs(root, stations, list(dates(start, end)))
+        stage_outputs(root, stations, list(dates(lower, upper)))
     elif stage == "publish":
         publish(config, root, cdate, domain, start, end, interval)
     else:

@@ -74,6 +74,8 @@ files:
   radar_config: radars_${PDY}_${region}.sh
   domain_plot: WOFS_domain_${PDY}_${region}.png
   runtime_config: realtime.cfg.${PDY}.${region}
+  satellite_config: config.satellite.yaml
+  radar_case_config: config.radar.yaml
 
 runtime:
   sendcom: true
@@ -141,6 +143,25 @@ resources:
 observations:
   waitinterval: 8
   GOESV: 16
+
+# Radar observation processing.
+# Analysis times are derived from the common DA cycling schedule.
+# RADAR_DCOM_ROOT or DCOMROOT may override dcomroot.
+obs_radar:
+  enabled: true
+  acquisition_mode: archive
+  scan_padding_minutes: 15
+  dcomroot: /scratch4/NCEPDEV/fv3-cam/Jianping.Huang/dcom
+  run_root_base: ${DATAROOT}/obs_radar
+
+# Satellite observation processing.
+# Observation times are derived from the DA cycling schedule.
+obs_satellite:
+  enabled: true
+  goes_id: 19
+  cwp: true
+  abi: true
+  abi_sky_mode: clear
 
 additive_noise:
   lh: "9000.0"

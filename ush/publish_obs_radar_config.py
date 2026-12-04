@@ -2,7 +2,7 @@
 """Publish the OBS_RADAR case for one completed DOMAIN_SETUP region."""
 
 import argparse
-from datetime import datetime, timedelta
+from datetime import datetime
 import os
 from pathlib import Path
 import re
@@ -11,6 +11,8 @@ import sys
 from tempfile import TemporaryDirectory
 
 import yaml
+
+from validate_obs_radar_schedule import validate_schedule
 
 
 def timestamp(value, width, fmt):
@@ -34,7 +36,7 @@ def main():
     if not args.com_domain.is_absolute() or args.com_domain.parts[-3:] != suffix:
         parser.error(f"Unexpected COM domain directory: {args.com_domain}")
     com_root = args.com_domain.parents[2]
-    destination = args.com_domain / "config.yaml"
+    destination = args.com_domain / "config.radar.yaml"
 
     settings = yaml.safe_load(args.template.read_text())
     if not isinstance(settings, dict):
@@ -42,15 +44,27 @@ def main():
     template_cycle = timestamp(settings["cdate"], 10, "%Y%m%d%H")
     start = initial + (timestamp(settings["start"], 12, "%Y%m%d%H%M") - template_cycle)
     end = initial + (timestamp(settings["end"], 12, "%Y%m%d%H%M") - template_cycle)
-    interval = settings["interval_minutes"]
-    padding = settings.get("scan_padding_minutes", 0)
-    if (type(interval) is not int or interval < 1 or end < start
-            or (end - start).total_seconds() % (interval * 60)
-            or type(padding) is not int or padding < 0):
-        parser.error("Invalid analysis schedule or scan padding")
-    margin = timedelta(minutes=padding)
-    if (start - margin).date() != initial.date() or (end + margin).date() != initial.date():
-        parser.error("Expected the padded radar scan window to stay within CDATE's UTC day")
+    try:
+        schedule = validate_schedule(
+            args.cdate,
+            start.strftime("%Y%m%d%H%M"),
+            end.strftime("%Y%m%d%H%M"),
+            settings["interval_minutes"],
+            settings.get("scan_padding_minutes", 0),
+        )
+    except (ValueError, KeyError) as exc:
+        parser.error(str(exc))
+
+    print(
+        f"Radar analysis cycles: {schedule['num_cycles']}",
+        flush=True,
+    )
+    print(
+        f"Padded radar scan window: "
+        f"{schedule['scan_start']:%Y%m%d%H%M} -> "
+        f"{schedule['scan_end']:%Y%m%d%H%M}",
+        flush=True,
+    )
 
     checkout = Path(__file__).resolve().parent.parent
     home = Path(settings.pop("HOMEwofs", str(checkout)))

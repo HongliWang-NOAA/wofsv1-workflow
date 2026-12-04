@@ -1,0 +1,19 @@
+domain: CSP
+goes_id: 19
+run: wofs
+com_version: v1.0
+com_root: /scratch4/NCEPDEV/stmp/Jianping.Huang/com
+validation_root: /scratch4/NCEPDEV/stmp/Jianping.Huang/satellite-validation
+
+products:
+  cwp: true
+  abi: true
+  abi_sky_mode: clear
+
+cycles:
+  - time: "202611021500"
+    staged_input_dir: "202611021500/19_1"
+  - time: "202611021515"
+    staged_input_dir: "202611021515/19_1"
+  - time: "202611021530"
+    staged_input_dir: "202611021530/19_1"

@@ -13,6 +13,8 @@ from tempfile import TemporaryDirectory
 
 import yaml
 
+from validate_obs_radar_schedule import validate_schedule
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -51,6 +53,22 @@ def main():
     if not isinstance(case, dict):
         parser.error(f"Expected a YAML mapping in {template}")
 
+    try:
+        schedule = validate_schedule(
+            args.cdate,
+            args.start,
+            args.end,
+            case["interval_minutes"],
+            case.get("scan_padding_minutes", 0),
+        )
+    except (ValueError, KeyError) as exc:
+        parser.error(str(exc))
+
+    print(
+        f"Radar analysis cycles: {schedule['num_cycles']}",
+        flush=True,
+    )
+
     home = Path(case.pop("HOMEwofs", str(checkout)))
     setup = Path(case["domain_setup_root"])
     if not home.is_absolute() or not setup.is_absolute():
@@ -78,7 +96,7 @@ def main():
         download_command=[], mrms_download=False,
     )
     destination = (setup / f"wofs.{args.cdate[:8]}" / args.cdate[8:]
-                   / args.domain / "config.yaml")
+                   / args.domain / "config.radar.yaml")
     if not destination.parent.is_dir():
         parser.error(f"Missing DOMAIN_SETUP directory: {destination.parent}")
 

@@ -1,0 +1,14 @@
+domain: null
+domain_start_time: null
+goes_id: 19
+run: wofs
+com_version: v1.0
+com_root: null
+validation_root: null
+
+products:
+  cwp: true
+  abi: true
+  abi_sky_mode: clear
+
+cycles: []

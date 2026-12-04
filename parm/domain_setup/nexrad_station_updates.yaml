@@ -1,0 +1,24 @@
+# Date-aware NEXRAD station relocation metadata.
+#
+# Dates are UTC calendar dates.
+# valid_from is inclusive; valid_until is exclusive.
+#
+# KHDC commissioning date is a provisional day-level
+# implementation based on the announced NWS schedule.
+
+relocations:
+  - old_station: KLIX
+    old_valid_until: "20231127"
+
+    new_station: KHDC
+    new_valid_from: "20240401"
+
+    latitude: 30.51930556
+    longitude: -90.40736111
+
+    site_elevation_ft: 43
+    feedhorn_elevation_ft: 157
+    altitude_reference: feedhorn_msl
+
+    source: NOAA NWS Service Change Notice 24-11
+    source_url: https://www.weather.gov/media/notification/pdf_2023_24/scn24-11_khdc_nexrad_level_iii_product_dissemination.pdf
