@@ -285,7 +285,7 @@ program average_netcdf_files_parallel
      call usage_abort('PROGRAM IS ABORTING DUE TO NON-INTEGER FIELD LIST (ARGUMENT 1)')
      stop 1
   endif
-  if ( (field_list .lt. 1) .or. (field_list .gt. 3) ) then
+  if ( (field_list .lt. 1) .or. (field_list .gt. 5) ) then
      field_list = 1
   endif
   call get_command_argument(2,datapath)
@@ -374,6 +374,33 @@ program average_netcdf_files_parallel
               cycle
            endif
         endif check_list_2
+
+! check_list_3: WoFS updated analysis fields
+        check_list_3: if (field_list .eq. 3) then
+           if ( (varname .ne. 'U') .and. (varname .ne. 'V') .and. (varname .ne. 'W') .and. (varname .ne. 'T') .and. (varname .ne. 'QVAPOR') &
+                .and. (varname .ne. 'MU') .and. (varname .ne. 'PH') .and. (varname .ne. 'H_DIABATIC') .and. (varname .ne. 'REFL_10CM') &
+                .and. (varname .ne. 'QCLOUD') .and. (varname .ne. 'QRAIN') .and. (varname .ne. 'QSNOW') &
+                .and. (varname .ne. 'QGRAUP') .and. (varname .ne. 'QICE') .and. (varname .ne. 'QHAIL') &
+                .and. (varname .ne. 'QNRAIN') .and. (varname .ne. 'QNICE') .and. (varname .ne. 'QNDROP') &
+                .and. (varname .ne. 'QNSNOW') .and. (varname .ne. 'QNGRAUPEL') .and. (varname .ne. 'QNHAIL') &
+                .and. (varname .ne. 'QVGRAUPEL') .and. (varname .ne. 'QVHAIL') ) then
+              cycle
+           endif
+        endif check_list_3
+
+! check_list_4: WoFS required input and updated analysis fields.
+        check_list_4: if (field_list .eq. 4) then
+           if ( (varname .ne. 'U') .and. (varname .ne. 'V') .and. (varname .ne. 'W') .and. (varname .ne. 'T') .and. (varname .ne. 'QVAPOR') &
+                .and. (varname .ne. 'MUB') .and. (varname .ne. 'PHB') &
+                .and. (varname .ne. 'MU') .and. (varname .ne. 'PH') .and. (varname .ne. 'H_DIABATIC') .and. (varname .ne. 'REFL_10CM') &
+                .and. (varname .ne. 'QCLOUD') .and. (varname .ne. 'QRAIN') .and. (varname .ne. 'QSNOW') &
+                .and. (varname .ne. 'QGRAUP') .and. (varname .ne. 'QICE') .and. (varname .ne. 'QHAIL') &
+                .and. (varname .ne. 'QNRAIN') .and. (varname .ne. 'QNICE') .and. (varname .ne. 'QNDROP') &
+                .and. (varname .ne. 'QNSNOW') .and. (varname .ne. 'QNGRAUPEL') .and. (varname .ne. 'QNHAIL') &
+                .and. (varname .ne. 'QVGRAUPEL') .and. (varname .ne. 'QVHAIL') ) then
+             cycle
+           endif
+        endif check_list_4
 
         num_vars = num_vars + 1
         vars(num_vars) = varname
