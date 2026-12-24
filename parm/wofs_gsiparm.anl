@@ -11,7 +11,7 @@
    use_pbl=.false.,use_compress=.false.,nsig_ext=13,gpstop=30.,
    if_vterminal=.true., if_cv_w=.true., if_cv_dbz=.true.,
    static_gsi_nopcp_dbz=0,rmesh_dbz=4.0,rmesh_vr=4.0,zmesh_dbz=1000.0,zmesh_vr=1000.0,
-   missing_to_nopcp=.false.,
+   missing_to_nopcp=.true.,USE_PREPB_SATWND=.true.,
    newpc4pred=.true.,adp_anglebc=.true.,angord=4, passive_bc=.false.,use_edges=.false.,
    emiss_bc=.false., diag_precon=.false.,
  /
@@ -38,22 +38,32 @@
    baldiag_full=.true.,baldiag_inc=.true.,
  /
  &OBSQC
-   dfact=0.0,dfact1=0.0,noiqc=.true.,c_varqc=0.02,vadfile='none',
+   dfact=0.75,dfact1=3.0,noiqc=.false.,c_varqc=0.02,vadfile='prepbufr',
  /
  &OBS_INPUT
    dmesh(1)=120.0,dmesh(2)=60.0,dmesh(3)=60.0,dmesh(4)=60.0,dmesh(5)=120,time_window_max=0.45,
 /
 OBS_INPUT::
 !   dfile          dtype       dplat       dsis       dval     dthin   dsfcalc   time_window
-    dbzobs.nc       dbz          null        dbz       1.0      0       0         0.25
-    vrobs.nc        rw           null        rw        1.0      0       0         0.25
-    cwpobs.nc       cwp          null        cwp       1.0      0       0         0.25
-    abig19.nc       abi          g19         abi_g19   0.0      0       0         0.25
+    prepbufr         ps          null        ps        1.0      0       0         0.35
+    prepbufr         t           null        t         1.0      0       0         0.35
+    prepbufr         td          null        td        1.0      0       0         0.35
+    prepbufr         uv          null        uv        1.0      0       0         0.35
+!    okmeso.mdf      okt          null        okt       1.0      0       0         0.12
+!    okmeso.mdf      oktd         null        oktd      1.0      0       0         0.12
+!    okmeso.mdf      okuv         null        okuv      1.0      0       0         0.12
+!    okmeso.mdf      okps         null        okps      1.0      0       0         0.12
+    dbzobs.nc       dbz          null        dbz       1.0      0       0         0.04
+    vrobs.nc        rw           null        rw        1.0      0       0         0.12
+    cwpobs.nc       cwp          null        cwp       1.0      0       0         0.30
+!    abig19.nc       abi          g19         abi_g19   0.0      0       0         0.12
+!    goes.nc         abi          g16         abi_g16   0.0      0       0         0.12 
 ::
  &SUPEROB_RADAR
-   del_azimuth=360.,del_elev=90.,del_range=999999.,del_time=.5,elev_angle_max=5.,minnum=1,range_max=100000.,
+   del_azimuth=5.,del_elev=0.25,del_range=5000.,del_time=.5,elev_angle_max=5.,minnum=50,range_max=100000.,
    l2superob_only=.false.,
  /
+
  &LAG_DATA
  /
  &HYBRID_ENSEMBLE
