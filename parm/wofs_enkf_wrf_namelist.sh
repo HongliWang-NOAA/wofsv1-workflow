@@ -150,7 +150,7 @@ prior_inf_sd_file = 'prior_inf_sd_d01',
   &satobs_enkf
   sattypes_rad(1)    = 'abi_g16',       dsis(1)= 'abi_g16',
   sattypes_rad(2)    = 'abi_g18',       dsis(2)= 'abi_g18',
-  sattypes_rad(3)    = 'abi_g19',       dsis(2)= 'abi_g19',
+  sattypes_rad(3)    = 'abi_g19',       dsis(3)= 'abi_g19',
  /
   &ozobs_enkf
 
