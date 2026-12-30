@@ -6,7 +6,6 @@
    ntilt_radarfiles=1,iguess=-1,
    retrieval=.false.,
    nhr_assimilation=3,l_foto=.false.,offtime_data=.true.,
-   use_prepb_satwnd=.false.,
    nhr_obsbin=5, !hardcoded for +/- 1 and 2 'minutes'
    use_pbl=.false.,use_compress=.false.,nsig_ext=13,gpstop=30.,
    if_vterminal=.true., if_cv_w=.true., if_cv_dbz=.true.,
@@ -49,15 +48,14 @@ OBS_INPUT::
     prepbufr         t           null        t         1.0      0       0         0.35
     prepbufr         td          null        td        1.0      0       0         0.35
     prepbufr         uv          null        uv        1.0      0       0         0.35
-    okmeso.mdf      okt          null        okt       1.0      0       0         0.12
-    okmeso.mdf      oktd         null        oktd      1.0      0       0         0.12
-    okmeso.mdf      okuv         null        okuv      1.0      0       0         0.12
-    okmeso.mdf      okps         null        okps      1.0      0       0         0.12
-    dbzobs.nc       dbz          null        dbz       1.0      0       0         0.04
-    vrobs.nc        rw           null        rw        1.0      0       0         0.12
+    okmeso.mdf      okt          null        okt       1.0      0       0         0.125
+    okmeso.mdf      oktd         null        oktd      1.0      0       0         0.125
+    okmeso.mdf      okuv         null        okuv      1.0      0       0         0.125
+    okmeso.mdf      okps         null        okps      1.0      0       0         0.125
+    dbzobs.nc       dbz          null        dbz       1.0      0       0         0.04166666667 
+    vrobs.nc        rw           null        rw        1.0      0       0         0.11666666667 
     cwpobs.nc       cwp          null        cwp       1.0      0       0         0.30
-!    abig19.nc       abi          g19         abi_g19   0.0      0       0         0.12
-    goes.nc         abi          g16         abi_g16   0.0      0       0         0.12 
+    goes.nc         abi          g16         abi_g16   0.0      0       0         0.125 
 ::
  &SUPEROB_RADAR
    del_azimuth=5.,del_elev=0.25,del_range=5000.,del_time=.5,elev_angle_max=5.,minnum=50,range_max=100000.,
